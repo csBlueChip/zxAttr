@@ -1,0 +1,54 @@
+  .------------------------.
+  | ====================== |
+  |  .----.  .--.  .----.  |
+  | | \  / | |[]| | \  / | |
+  | |  ><  | '--' |  ><  | |
+  | | /  \ |      | /  \ | |
+  |  '----'        '----'  |
+  |  \/\/\/\/\/\/\/\/\/\/  |
+  '--.  ==============  .--'
+     '--==============--'
+        ==============
+       ==============
+         ==============
+_________==============_________
+
+  #  #   #  ####   #   #  #####
+  #  ##  #  #   #  #   #    #
+  #  # # #  ####   #   #    #
+  #  #  ##  #      #   #    #
+  #  #   #  #       ###     #
+
+  ...is what this tape takes.
+
+  It is ready when it goes
+  boop-bip.
+________________________________
+
+Keys:
+
+View  : [P]aper, [I]nk, [F]lash
+Border: [0] .. [7]
+
+Load  : [L]/[J] headerless attrs
+      : [Sym+L] CODE 22528,768
+      : [Cap+L] SCREEN$
+boop-bip => OK  ; boop => Fail
+
+Save  : [S]     headerless attrs
+        [Sym+S] CODE 22528,768
+You save what you see: P, I or F
+Hit Record before 5-4-3-2-1 ends
+
+Stop  : [BREAK] load/save: stop
+      :         view mode: reset
+List  : [K]     list the program
+________________________________
+
+Reelmouth, the tape-eating
+cassette, is by Claude.
+
+This tape was made with zxattr.
+48K Spectrum, UK ROM.
+________________________________
+[EOF]

@@ -1,0 +1,116 @@
+zxattr 0.5.16 - BEEPS
+=====================
+
+A BBC Model B goes "boop-bip" when it is switched on. Both tapes play a copy
+of it once the picture has loaded. This is how the notes and timings were
+found, and how a Spectrum was made to play them.
+
+
+THE ANSWER
+
+             BBC                      Spectrum BASIC    What it plays
+    Boop     122.07 Hz for 256 ms     BEEP .256,-13.2   121.95 Hz, 254 ms
+    Gap      about 16 ms              (nothing)         about 15 ms
+    Bip      523.01 Hz for 283 ms     BEEP .283,12      523.64 Hz, 283 ms
+
+    Input tape:   BEEP .256,-13.2: BEEP .283,12
+    Fast tape:   BEEP VAL ".256",VAL "-13.2": BEEP .283,12
+
+
+THE BOOP
+
+  Nobody programmed it. The sound chip, an SN76489, starts making a noise as
+  soon as it has power, and carries on until the operating system tells it
+  to stop.
+
+  The chip is clocked at 4 MHz and makes a note by dividing that by 32, then
+  by a number from its own register. The lowest note uses 1024:
+
+      4,000,000 / 32 / 1024 = 122.07 Hz       B2, about 20 cents flat
+
+  An owner on the Stardot forum put an oscilloscope on the chip's default
+  tone and reported 122 Hz, which agrees.
+
+
+THE BIP
+
+  This is the BBC's ordinary bell, the same as VDU 7. It is part of the
+  start-up message: a character 7 straight after "BBC Computer 32K".
+
+  OS 1.20 sets the bell to channel 3, pitch 100, duration 6. It turns pitch
+  100 on that channel into a divider of 239:
+
+      4,000,000 / 32 / 239 = 523.01 Hz        C5, about 1 cent flat
+
+  Duration 6 is nominally 300 ms. The log showed 283.
+
+
+HOW THE TIMES WERE MEASURED
+
+  1. OS 1.20 was assembled from a published, annotated disassembly:
+     github.com/raybellis/mos120, taken from mdfs.net.
+  2. It was started in a small 6502 emulator written for the job, with its
+     timer and screen interrupts, and with slow access to the hardware.
+  3. Every byte sent to the sound chip was logged with its time.
+
+      0 ms      the processor starts; the chip is already sounding
+      256 ms    all channels silenced                  end of the boop
+      273 ms    channel 3 switched on                  start of the bip
+      556 ms    channel 3 silenced                     end of the bip
+
+  The boop lasts as long as it does because the OS clears all 32K of memory
+  before it gets round to the sound chip.
+
+
+WHAT IS NOT EXACT
+
+  - The clock starts with the processor. On a real machine the chip also
+    sounds while the power-on reset holds the processor back, so the boop is
+    a little longer. No measurement of that was found.
+  - No other ROMs were fitted. BASIC and a disc ROM would be checked during
+    the gap, so a real gap may be slightly longer.
+  - Owners report that the first note varies from one chip to another.
+  - The emulator is a model, not a recording of a real machine.
+
+
+TURNING HERTZ INTO BEEP
+
+  BEEP takes seconds, then semitones above middle C, which is 261.63 Hz:
+
+      pitch = 12 x log2( Hz / 261.63 )
+
+      122.07 Hz    -13.20
+      523.01 Hz     11.99, so 12
+
+  Fractions are allowed, which is how the boop can be 20 cents flat.
+
+  The ROM plays whole cycles and steps its pitch in small jumps, so what
+  comes out is very slightly different. The last column of the table at the
+  top was worked out from the values the ROM's own BEEP routine was given,
+  in a simulated Spectrum.
+
+
+GETTING THE GAP RIGHT
+
+  The obvious way is a PAUSE 1 between the BEEPs. It was far too long:
+
+                                       Input tape    Fast tape
+      With PAUSE 1                     32 ms        65 ms
+      Without it                       15 ms        46 ms
+      Without it, and without VAL      15 ms        15 ms
+      Without it, VAL in the first     -            15 ms
+
+  BEEP has to turn a pitch into a delay before it makes a sound. That takes
+  the Spectrum about 15 ms, by luck almost exactly the BBC's gap. So there
+  is no PAUSE.
+
+  The fast tape first wrote all its numbers as VAL ".283", to save bytes. VAL
+  is slow, and added 30 ms of its own. But only the second BEEP matters: its
+  numbers are worked out during the silence. The first BEEP's are worked out
+  before there is any sound. So the first uses VAL, and the second does not.
+
+
+ON THE INPUT TAPE
+
+  The beeps are also the answer to L. Boop-bip: it loaded. Just the boop: it
+  did not.
