@@ -2,6 +2,10 @@
 ```
 Slop Agent  : Claude
 Sloptroller : BlueChip
+
+Just run: zxattr.py
+  v05 is about speed
+  v06 includes steganography features
 ``` 
 
 <img src="v05_speed/demo/miner/miner.gif" width="180">&nbsp;&nbsp;<img src="v05_speed/demo/clipart/ROSE.gif" width="180">&nbsp;&nbsp;<a href="v05_speed/demo/reelmouth/README.txt"><img src="v05_speed/demo/reelmouth/munching.gif" width="180"></a>&nbsp;&nbsp;<a href="v06_steg/demo/chris/README.txt"><img src="v06_steg/demo/chris/chris.gif" width="180"></a>&nbsp;&nbsp;<img src="v05_speed/demo/noay/noay.gif" width="180">
