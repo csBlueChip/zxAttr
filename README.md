@@ -1,5 +1,5 @@
 <img src="screenshot.png" width="800" alt="zxattr screenshot">
-<img src="v05_speed/demo/clipart/ROSE.gif"><img src="v05_speed/demo/reelmouth/munching.gif">
+<img src="v05_speed/demo/clipart/ROSE.gif" width="200"><img src="v05_speed/demo/reelmouth/munching.gif" width="200"><img src="v06_speed/demo/chris/chris.gif" width="200"><img src="v06_speed/demo/noay/noay.gif" width="200">
 ```
 This was an evening of fun over xmas
 
