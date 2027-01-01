@@ -1,5 +1,5 @@
-zxattr 0.6.02 - TRICKS
-======================
+zxattr v0.6 - TRICKS
+====================
 
 Every trick in the tape loaders, with its catch. LOADER.txt shows where
 each one is used. They are for the 48K Spectrum with the UK Sinclair ROM.
@@ -132,9 +132,19 @@ BASIC
     Catch: RANDOMIZE 0 stores the clock instead.
 
 18. Ignoring BREAK  (input)
-    Lower the address at 23613 (ERR SP) by 2, and after an error the ROM
-    carries on with the next statement. BREAK counts as an error.
+    BREAK counts as an error. 23613 (ERR SP) says where on the stack to find
+    the address to go to after one. Point it at "next statement" in the ROM,
+    and the program carries on. Lowering ERR SP by 2 is enough to find that.
     Catch: it hides every other error too. GO SUB and CLEAR undo it.
+
+    Until 0.6.04 it was done just like that. But the address was then below the
+    stack, where an interrupt can write over it. If one came at exactly the
+    wrong moment, the Spectrum froze: perhaps one BREAK in several hundred.
+    Now ERR SP stays where it was. The address on the stack is changed, to
+    seven bytes that put the stack back and then go to the next statement:
+
+        LD SP,(23613)       237 123 61 92
+        JP 7037             195 125 27
 
 19. Spotting an error that cannot be shown  (input)
     POKE 23610,255 before loading. If it is still 255 afterwards, it worked.

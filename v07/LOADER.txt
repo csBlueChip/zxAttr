@@ -1,0 +1,571 @@
+zxattr v0.7 - LOADER
+====================
+
+How the tapes work. All are for a 48K Spectrum with the UK Sinclair ROM. The
+listings are the loader files: they are plain text to read, and the working
+versions are inside the .tap files.
+
+    Fast tape                          Demo or slideshow
+    1. header                          1. header
+    2. the BASIC                       2. a small BASIC program
+    3. the picture                     3. the loading screen
+                                       4. header
+                                       5. the demo program
+                                       6. the picture, or pictures
+
+TRICKS.txt lists all the tricks in one place.
+
+The pictures are bare attribute bytes, with no headers of their own. BASIC's
+LOAD always wants one, so a few bytes of machine code call the ROM directly
+instead. That saves about six seconds of tape for each block.
+
+
+THE LOADING SCREEN (loader.boot.bas)
+
+  The main program takes about 30 seconds to load. So a small program goes
+  first, to put something on the screen while you wait.
+
+    0 REM   NICE TRY, then three pieces of machine code: the load routine
+            below, at 23779, a few bytes to move the third piece, at 23792,
+            and the hex decoder. See PROTECTION and HEX DATA.
+    0       point ERR SP at a reset, wipe "Program:", BORDER 0, load the
+            picture, then move the decoder to 59900
+    0       POKE 23739,111              PRINT now goes nowhere
+            LOAD ""                     the main program
+    65535   never runs. See PROTECTION
+
+  The name stays. The loading screen has a flashing bar where it is, bright
+  magenta and yellow, and the main program wipes it just before your picture
+  loads. It does that with POKE 23694,255, which keeps the colours.
+
+  The last POKE matters. LOAD prints "Program:" and a name, which would leave
+  pixels on the picture. 23739 is the low byte of the address the ROM sends
+  screen text to. 111 points it at a RET instruction, so the text vanishes.
+  The main program's first job is to POKE it back to 244.
+
+  Your picture then loads over the top of the loading screen. Nothing may
+  clear the screen in between, so there is no CLS, and no CLEAR either:
+  CLEAR does a CLS of its own.
+
+
+BLOCK IDS
+
+  Every block on a tape starts with a byte to say what it is. The ROM uses 0
+  for headers and 255 for data. A loader asks for one ID, and the ROM gives
+  up on a block with any other at its first byte. These tapes use a third:
+
+        0   headers
+      188   our headerless pictures, the loading screen included
+      255   the BASIC, and pictures saved with Symbol Shift + S
+
+  188 is $BC, for BlueChip, who thought of it. The ROM never uses it, so L
+  can ask for 188 and let everything else on the tape go past.
+
+  The ROM gives an ID below 128 the 5 second pilot tone of a header, and the
+  rest the 2 seconds of data, so 188 costs nothing.
+
+
+THE LOAD ROUTINE (13 bytes, every tape)
+
+    221 33 0 88     LD IX,22528     where to put it: the attributes
+    17 0 3          LD DE,768       how much
+    62 188          LD A,188        the ID of our pictures
+    55              SCF             load it (carry clear would verify)
+    195 2 8         JP 2050         the ROM's tape loader
+
+  2050 calls the loader at 1366, and gives "R Tape loading error" if it
+  fails. Calling 1366 directly would fail silently.
+
+
+PROTECTION
+
+  None of this stops anyone who knows what they are doing. It is for fun.
+
+  MERGE       Each program ends with a line numbered 65535. The ROM takes any
+              line over 16383 for the end of the program, so LOAD and RUN
+              never notice it. MERGE goes through the lines one at a time as
+              it adds them, and crashes. Or resets, if you are lucky.
+
+  BREAK       The first statement points 23613 (ERR SP) at 15616. That is
+              where the ROM looks for an address to go to after an error, and
+              BREAK is an error. 15616 is the SPACE character: eight zeros.
+              So it goes to 0, which is a reset. A tape error does the same.
+              The fast tape stays like that. The demo tape changes it once
+              the picture has loaded: see BREAK AND ERR SP.
+
+  LIST        shows only NICE TRY. The first line is
+
+                  0 REM  9 cursor lefts  NICE TRY  a space  ENTER  code
+
+              LIST prints "   0 REM ", backs up, and prints NICE TRY over it.
+              The ENTER makes it think the line is over. The next byte, where
+              it expects a line number, is the 221 of the machine code. That
+              is over 16383 too, so it stops. RUN uses the line's length
+              instead, and is not fooled.
+
+  Line 0      Every line is numbered 0, and BASIC cannot edit or delete a line
+              0. They run in order all the same. The last line of the fast
+              tape has to be 3, because it goes to itself.
+
+  The main program keeps its line numbers. It needs them, and K lists it. But
+  its first line is another REM. LIST draws a page of teletext instead of the
+  program, using the same trick to stop. A REM can hold any control code but
+  13 (ENTER) and 14 (a hidden number), so it has colours, AT, FLASH and block
+  graphics. 44 commas clear the screen first. K gets past it with LIST PI:
+  that starts from line 3, and line 1 is before it.
+
+
+HEX DATA
+
+  The main program's machine code is in DATA lines, as hex in quotes. A plain
+  number in BASIC carries six hidden bytes, so DATA 205,84,31 takes 27 bytes
+  after the DATA. DATA "CD541F" takes 8. It saves about 2 KB, or 9 seconds.
+
+  BASIC would be slow to decode it, so machine code does it, in a few
+  hundredths of a second. It has to arrive with the first program and be out
+  of the way before the second one loads, so it moves itself to 59900. There
+  is no READ: it looks through the program for lines that start with DATA.
+
+      RANDOMIZE a                 leaves a in 23670 (SEED)
+      RANDOMIZE USR 59900         puts the bytes there
+
+  If you type loader.demo.bas in, you will need the decoder as well:
+
+      42,83,92                  LD HL,(23635) PROG
+      237,91,118,92             LD DE,(23670) SEED
+      126                       line: LD A,(HL)
+      254,64                    CP 64 (line over 16383?)
+      208                       RET NC
+      35,35                     INC HL x2
+      78                        LD C,(HL)
+      35                        INC HL
+      70                        LD B,(HL)
+      35                        INC HL
+      229                       PUSH HL
+      9                         ADD HL,BC
+      227                       EX (SP),HL
+      126                       LD A,(HL)
+      254,228                   CP 228 (DATA)
+      32,35                     JR NZ,next
+      35                        INC HL
+      14,1                      byte: LD C,1
+      35                        digit: INC HL
+      126                       LD A,(HL)
+      214,48                    SUB 48
+      56,26                     JR C,next (a quote)
+      254,10                    CP 10
+      56,2                      JR C,number
+      214,7                     SUB 7
+      203,33,203,33,203,33      number: SLA C x3
+      203,33                    SLA C
+      203,16                    RL B
+      177                       OR C
+      79                        LD C,A
+      203,64                    BIT 0,B
+      40,228                    JR Z,digit
+      18                        LD (DE),A
+      19                        INC DE
+      24,222                    JR byte
+      225                       next: POP HL
+      24,200                    JR line
+
+
+THE LOADER NAMES
+
+  A tape name is 10 bytes, and the ROM prints it with the same routine as
+  PRINT. So it can hold control codes, and keywords at one byte each.
+  LOAD first prints "Program: " on row 1, then the name.
+
+    Demo:  22 0 9      AT 0,9         centred on the top row
+           227         READ
+           238         INPUT
+           8           cursor left, over the space after INPUT
+           .txt        four letters, to make 10
+
+           There is no room for FLASH 1. The loading screen does that.
+           "Program:" is on row 1, so it is wiped with spaces.
+
+    Fast:  22 21 10    AT 21,10       the lowest row AT can reach
+           20 1        INVERSE 1
+           18 1        FLASH 1
+           32          a space
+           219         FLASH
+           239         LOAD
+
+  Earlier versions used INPUT K TO LIST CODE, which printed over "Program:".
+  TRICKS.txt has that one. The first idea was 23 0 "BlueChip", to use TAB to
+  get back to column 0. TAB only moves forwards, so it went to the next line.
+  It also takes two bytes, so it swallowed the B and the screen said
+  "lueChip".
+
+
+THE FAST TAPE
+
+  There are two. loader.fast.bas is the same as version 0.5, with no text
+  routine. Export calls it attr, and uses it for a picture with no text unless
+  you say otherwise. loader.fast.steg.bas, or steg, is this:
+
+    0 REM   NICE TRY, the 13 bytes above, then the text routine (see HIDDEN IN
+            FLASH). The first line always starts at 23755 and its text at
+            23760, so the code is always at 23779 and 23792. (Not with an
+            Interface 1 fitted, which moves BASIC up.)
+
+    0       POKE 23614 and 23613        BREAK or an error is now a reset
+            PRINT AT SGN PI,NOT PI      row 1, column 0: spaces over
+                                        "Program:"
+            BORDER                      the picture's border colour
+            RANDOMIZE USR VAL "23779"   run the code in the first line
+            POKE 23694,255              print in the colours already there
+            PRINT AT 21,10              spaces over " FLASH LOAD "
+            RANDOMIZE USR VAL "23792"   print the hidden text
+            BEEP, BEEP                  see below. The first uses VAL
+
+    3 GO TO PI                          3.14 rounds to 3: loop for ever
+
+  The tricks
+    - SGN PI is 1 and NOT PI is 0, in two bytes instead of seven.
+      VAL "21" is five bytes, instead of eight for 21.
+    - 23694 is the system variable MASK P. 255 means "take every colour from
+      the screen", so spaces remove the pixels of the name and leave the
+      picture's colours alone.
+    - The first BEEP uses VAL, but the second does not: VAL is slow enough
+      to spoil the gap between them.
+
+  The last line, 65535, is explained under PROTECTION.
+
+
+THE .TZX TAPES
+
+  Each starts with a title block. Any that would be under 16 KB can end with
+  20,000 bytes of padding, in a "custom information" block that players skip.
+  Neither makes any sound, or changes how long the tape takes.
+
+  The padding is for the Spectrum Next. Its Raspberry Pi turns a .tzx into
+  sound, but small files often fail: the border turns red and nothing plays.
+  Five test tapes were tried several times each. The machine was a Spectrum
+  Next KS3 with a Pi, reporting pisend version 2.63 as it copied each file:
+
+      T1   7 KB, nothing added               sometimes failed
+      T2   7 KB, title block                 sometimes failed
+      T3   27 KB, padded                     always worked
+      T4   7 KB, 5 seconds of silence first  sometimes failed
+      T5   27 KB, all three                  worked, but tried less
+
+  What was found:
+
+    - The Pi's converter is not to blame. The one the Next installs was run
+      in an ARM emulator, and T1, T2 and T3 gave identical sound files.
+    - So the fault comes before that, probably as the file is copied from
+      the Next to the Pi. The Next sends 16 KB blocks, then what is left.
+      Files under 16 KB go straight to the last part.
+    - The Next's half of the copying looks right. The Pi's half was not
+      available to check, so the real cause is not known.
+
+  If a tape is stopped part-way on a Next, the Pi may go on playing it, and
+  the next load can go wrong. Wait for it to finish, or switch off and on.
+
+
+SHORT LEADERS
+
+  The .tzx tapes hold the same bytes as the .tap, with less waiting around
+  them.
+
+  Every block starts with a pilot tone, so the loader can tell that a tape is
+  playing. The ROM saves 5 seconds of it before a header and 2 before data.
+  But its loader only waits about 1 second, then wants to see 256 cycles:
+  about 1.3 seconds in all.
+
+  In the simulated ROM the shortest pilot that loaded was 2150 pulses, 1.33
+  seconds. 2100 failed. The .tzx uses 1.6 seconds, or whatever you choose from
+  1.4 to 5, and 0.05 seconds between blocks instead of 1. A demo or slideshow
+  starts with the full 5 seconds, to give you time to get going.
+
+  All of them were played to the simulated ROM as sound, at 1.4 and at 1.6,
+  and loaded.
+
+  A slideshow has 3 seconds after each picture instead, so that there is time
+  to press L.
+
+                        .tap      .tzx
+      fast, no text     16 s      10 s
+      fast, with text   17 s      11 s
+      demo              64 s      55 s
+
+  The bits themselves are at the ROM's normal speed, so it still loads with
+  LOAD "". It is stored as "turbo" blocks (ID 11), because those can give
+  their own pilot length.
+
+
+THE DEMO PROGRAM
+
+  Line 1          See PROTECTION.
+  Lines 10-40     Set up. PRINT is switched back on (see THE LOADING
+                  SCREEN), and the border is black. The routines go at 60000,
+                  far above the program and far below BASIC's stack.
+  Lines 100-140   Decode all the routines, wipe the name, load the picture,
+                  set its border and print its text.
+  Lines 200-210   Beeps.
+  Lines 300-340   Change where errors go.
+  Lines 400-499   Key loop. Line 490 plays the boop for any load key.
+  Lines 500-550   Views.
+  Lines 600-680   Save.
+  Lines 800-830   BREAK.
+  Lines 900-940   List. 23692 is set to 255, so there is no "scroll?".
+                  It has to be LIST PI, because of line 1: see PROTECTION.
+  Line 1000 on    The machine code in hex, with its assembly language in
+                  REMs. There are a few instructions to a line, to keep the
+                  listing short enough for K.
+
+  A slideshow has these as well:
+
+  Lines 150-160   If there is a second picture, INPUT L TO LOAD NEXT. The 22
+                  squares under it are kept in m(), then POKEd with 222:
+                  flashing magenta and yellow, like Reelmouth's bar.
+  Line 435        Any key puts those squares back, and prints the hidden text
+                  again. Then the key does its usual job.
+  Lines 490-495   L and J.
+  Lines 700-799   Load.
+
+  The demo still carries the machine code for loading, but never calls it.
+
+
+THE ROUTINES (413 bytes, from 60000 to 60412)
+
+  Call   Addr   Routine      Bytes   What it does
+  a      60000  load            13   load 768 headerless bytes to the screen
+  a+13   60013  scan            39   find the hidden border
+  a+52   60052  text            90   print the hidden text
+  t+6    60142  swap            30   swap ink and paper in every square
+  t+8    60172  find            40   find the header of a picture or a SCREEN$
+  t+16   60212  mark            32   hide the border
+  t+18   60244  plain           12   FLASH on in every square
+  t      60256  table           20   JRs, one for each call from t
+  USR t  60276  save            12   save those 768 bytes, headerless
+  t+2    60288  on               4   FLASH on: then uses flag
+  t+4    60292  off              2   FLASH off: runs on into flag
+  -      60294  flag            24   set FLASH from D, except in solid squares
+  t+10   60318  screen          13   load 6912 bytes as a SCREEN$
+  t+12   60331  zero            13   zero the 6144 pixel bytes
+  t+14   60344  raw             31   load the next block that has no header
+  a+375  60375  savecode        14   save the 768 bytes with a header
+  h      60389  tape header     17   the header savecode uses
+  -      60406  errors           7   where BREAK goes: see BREAK AND ERR SP
+
+  In the listing a, t and h hold the addresses, and it calls USR a,
+  USR (t+2) and so on. Every jump inside the block is relative, so the block
+  works at any address: just change a in line 40. library.asm has all of it in
+  assembly language, with comments and what each routine needs.
+
+  scan      see HIDDEN IN FLASH below. The answer comes back in BC, so BASIC
+            gets it with LET n=USR (a+13).
+  text      also below. It prints as it goes along the picture.
+  mark      the opposite of scan. BASIC POKEs 128 + 8 x the border into it
+            first: the flag, then the border.
+  flag      leaves solid squares alone, or changing the view would wipe out
+            whatever is hidden in them.
+  plain     does not. It cleans up somebody else's picture.
+  find      reads each header into the printer buffer at 23296, which
+            nothing else is using. It keeps going until one is type 3 (CODE)
+            with the right length: 768, or 6912 for a SCREEN$. BASIC POKEs
+            the length it wants into the routine first.
+  raw       asks the ROM for a block with ID 188. If anything else comes
+            along, the ROM gives up at its first byte with nothing stored,
+            and DE still says 768. So raw tries again. If the right block
+            goes wrong half way, it puts something other than 188 in 23312,
+            and BASIC knows not to print any text.
+            Both check for BREAK themselves, because a virtual tape may not.
+  savecode  needs the address of its header, but must work anywhere. USR
+            leaves the address it called in BC, so the routine adds a fixed
+            distance to that. It then jumps into the ROM's SAVE at 2436,
+            just after the "Start tape" message. That message would have
+            overwritten the bottom two rows of the picture.
+
+
+THE SLIDESHOW
+
+  L steps from one picture to the next. If the tape starts again, L lets the
+  programs go by, stops at the loading screen, then carries on to the first
+  picture.
+
+
+HIDDEN IN FLASH: BLUECHIP'S TRICK
+
+  The 768 bytes have no room for a border colour, or so it seemed. But where
+  a square's ink and paper are the same colour, FLASH swaps two identical
+  colours. Nobody can see whether it is on. That is a spare bit.
+
+  Reading from the top left, one bit in each of these solid squares:
+
+      2 bits       the flag: 1 then 0
+      3 bits       the border
+      8 bits       how many bytes of text there are
+      8 bits each  the text
+      4 bits       how many letters in the picture's name, up to 15
+      7 bits each  the name, in ASCII
+      13 bits      the version of zxattr that saved it, a.b.cc: 2 bits for a, 4
+                   for b and 7 for cc. All 0 means that it isn't there
+
+  The highest bit always comes first, and FLASH off is a 1.
+
+  The name and version only go in if there is room after the text. If the name
+  does not fit, its length is 0, and the version can still follow. The tapes
+  stop reading at the end of the text, so these cost no time. Saving with S
+  leaves them where they are.
+
+  The flag says that the rest is there. A picture with FLASH on everywhere
+  starts 0 0, and one with no FLASH at all starts 1 1, so neither looks like
+  one of ours. Swapping ink and paper does not change which squares are solid,
+  so it all works in every view.
+
+  The text is a string to PRINT, just as it comes: characters, keywords, block
+  graphics, and these codes for getting about:
+
+       6           comma: to column 0 or 16, whichever is next
+       8           back one, over the space after a keyword, or to print
+                   over a character
+      13           ENTER
+      21 1         OVER 1
+      22 r c       AT
+      23 c 0       TAB
+
+  If any characters go over others, all the rest come first. Then there is one
+  OVER 1, and only the characters that go on top. So an underlined a at 1,1 is
+  AT 1,1, a, OVER 1, back one, _. The first a replaces what was there, so it
+  comes out the same however often it is printed.
+
+  INK, PAPER and FLASH would work, but zxattr never uses them. They would
+  change the colours of squares, and so which ones are solid. Nothing on the
+  tape checks: if you put one in with a hex editor, you are on your own.
+
+  scan finds the border after each load. If the flag isn't there, or there are
+  fewer than five solid squares, it answers 8 and the border stays as it was.
+
+  text checks the flag and prints the rest. First it sets three things:
+
+      23694 (MASK P) to 255    keep the colours that are on the screen
+      23659 (DF SZ) to 0       use the bottom two rows as well
+      the position to 0,0      so that short strings need no AT
+
+  Then it goes along the squares. Every eighth bit makes a character, and RST
+  16 prints it straight away. How long that takes depends on what comes out,
+  not on the bytes: 75 plain letters take about 50 ms, but Chris takes 176, as
+  her 77 bytes are full of keywords and TABs. The picture's colours are left
+  alone, so it can be done again. The countdown before a save uses the top left
+  square, and this puts it right.
+
+  AT cannot reach row 23, even then. zxattr goes to the end of row 22 and uses
+  TAB.
+
+  S and Symbol Shift + S call mark first, to put in the flag and the border
+  you can see. The text is still where it was. A CODE header from here ends in
+  188, which LOAD ignores, to show that the picture is ours. Symbol Shift + L
+  only prints text if it finds that. For anything else it calls plain, which
+  clears whatever might look like text. The border is still tried, so now and
+  then a stranger's picture with FLASH in odd places may change it.
+
+  Versions 0.5.13 to 0.6.01 had no flag, and nor did a fast tape with no text
+  before 0.7.11. Three solid squares hold the border, and every other square
+  has FLASH on. zxattr can tell from the .b3 in a file's name, or the program
+  on the tape. The attr loader was the same before and after, but its BASIC
+  has the border in it to check against. If there is nothing to go by, borders
+  4 and 5 look like the flag, and come out as 0 and 4. In a slideshow, L loads
+  those pictures but not their borders or text. Versions 0.5.07 to 0.5.12 kept
+  the border in the last two bytes of a CODE header, which zxattr also reads.
+
+
+THE VIEWS
+
+  P  FLASH off. The pixels are all 0, so only paper shows.
+  I  Swap ink and paper, then FLASH off. The ink colours are now the paper.
+     Filling the pixels with 255 would look the same, but the saved 768
+     bytes would then load back as the wrong layer.
+  F  Swap back if needed, then FLASH on.
+
+  What you see is what S saves. A picture saved in the I view comes back
+  with its ink and paper swapped.
+
+
+SAVING AND LOADING
+
+  The countdown uses the top left square. Its attribute is kept in x and
+  put back, and the digit wiped, before the save starts.
+
+  With a header, the file is called FLASH, PAPER or INK: one keyword byte,
+  POKEd into the header.
+
+  L takes the next block with an ID of 188. Symbol Shift + L uses the same 13
+  bytes as the first picture, after a POKE to change the 188 to 255. It
+  ignores everything but a CODE file of 768 bytes, and Caps Shift + L
+  everything but one of 6912. The picture is not touched until one is found.
+
+  Caps Shift + L is read from the keyboard port, so CAPS LOCK does not
+  count. It loads all 6912 bytes of a SCREEN$, then zeroes the pixels.
+
+  The ROM's tape error cannot appear (see ERR SP), so the program sets the
+  error number at 23610 to 255 before loading and looks at it afterwards.
+  Still 255 means it worked: two beeps. Anything else: one.
+
+
+BREAK AND ERR SP
+
+  BASIC checks BREAK after every statement and cannot be told not to. But
+  23613 (ERR SP) says where on the stack to find the address to go to after
+  an error. So line 335 changes the address that is there. An error, BREAK
+  included, now goes to these seven bytes, at errors:
+
+      LD SP,(23613)     put the stack back where it was
+      JP 7037           the ROM's own "next statement" routine
+
+    - It hides every error, so it is only done once the picture has loaded.
+      Until then, any error is a reset: see PROTECTION.
+    - Line 330 works out where the address goes from RAMTOP (23730), because
+      the first program has changed ERR SP.
+    - K puts the ROM's address back before listing, so BREAK works again.
+
+  Before 0.7 the program lowered ERR SP by 2 instead, which finds the address
+  of "next statement" left over from an earlier CALL. It is shorter, but the
+  address is below the stack. An interrupt arriving in the few microseconds
+  between an error and its being used would write over it, and the Spectrum
+  froze. This was tested with an interrupt after every instruction on the way:
+  three of them froze the old one, and none the new.
+
+  The program then looks for BREAK itself: Caps Shift is bit 0 of
+  IN 65278, and SPACE is bit 0 of IN 32766. Zero means pressed.
+
+  It asks a Next for its machine ID (register 0):
+
+    OUT 9275,0: IN 9531       10 is a Next, 8 is a Next emulator
+    OUT 9275,2: OUT 9531,1    soft reset
+    anything else             NEW
+
+
+THE BEEPS
+
+  They copy a BBC Model B being switched on.
+
+             BBC                      Spectrum BEEP    What the ROM plays
+    Boop     122.07 Hz for 256 ms     .256,-13.2       121.95 Hz, 254 ms
+    Gap      16 ms                    (none)           about 15 ms
+    Bip      523.01 Hz for 283 ms     .283,12          523.64 Hz, 283 ms
+
+  The boop is the BBC's sound chip, which starts up making its lowest note:
+  4 MHz / 32 / 1024. It stops when the operating system silences it, after
+  clearing the memory. The bip is the normal bell, VDU 7.
+
+  The BBC times came from running its OS 1.20, built from a published
+  disassembly, in a small emulator and logging the sound chip. They count
+  from when the processor starts, with no other ROMs fitted. A real boop is
+  a little longer, because the chip sounds while the machine is still held
+  in reset. Owners also report that the note varies from chip to chip.
+
+  BEEPS.txt has the whole story.
+
+  The Spectrum needs no PAUSE for the gap: working out the second BEEP
+  takes BASIC about 15 ms.
+
+
+TESTED
+
+  All the tapes were run in a simulated 48K Spectrum using the Sinclair ROM.
+  Versions up to 0.5.10, named .full and with no loading screen, have been
+  loaded on a real Spectrum Next. The ones from this version have not.

@@ -1,4 +1,4 @@
-"""zxattr 0.5.16 - draw ZX Spectrum pictures using only the attribute layer.
+"""zxattr 0.5.17 - draw ZX Spectrum pictures using only the attribute layer.
 
 Run:  python zxattr.py      (Python 3.8+, standard library only)
 
@@ -17,7 +17,7 @@ import tkinter as tk
 import zlib
 from tkinter import filedialog, font, messagebox, ttk
 
-VERSION = "0.5.16"
+VERSION = "0.5.17"
 COLS, ROWS = 32, 24
 SIZE = COLS * ROWS
 FLASH, BRIGHT = 0x80, 0x40
@@ -245,6 +245,11 @@ def library():
     a.add("PUSH HL", 229).add("JP 2436", 195, 132, 9)
     a.label("tape header").add("CODE", 3).add("name", 219, *b" " * 9)
     a.add("768 bytes, 22528", 0, 3, 0, 88, 0, 128)
+
+    # where BREAK goes, or any other error: on to the next statement. The LD puts the stack
+    # back where it was, so the address of this is never below it. An interrupt could write
+    # over it there, and once in a while that is what used to happen
+    a.label("errors").add("LD SP,(23613)", 237, 123, 61, 92).add("JP 7037", 195, 125, 27)
     return a
 
 
@@ -333,7 +338,9 @@ INPUT = """\
 210 {beeps}
 300 REM --- Get Ready ---
 320 LET v=0: REM view 0=flash 1=paper 2=ink
-330 POKE 23614,PEEK 23731: POKE 23613,PEEK 23730-5: REM ERR_SP: ignore BREAK
+330 LET r=PEEK 23730+256*PEEK 23731-3: RANDOMIZE a+{errors}
+335 POKE r,PEEK 23670: POKE r+1,PEEK 23671: RANDOMIZE r
+340 POKE 23613,PEEK 23670: POKE 23614,PEEK 23671: REM ignore BREAK
 400 REM --- Key Loop ---
 410 LET c=IN 65278: LET s=IN 32766
 420 IF c=2*INT (c/2) AND s=2*INT (s/2) THEN GO TO 810
@@ -383,7 +390,7 @@ INPUT = """\
 820 IF m=10 OR m=8 THEN OUT 9275,2: OUT 9531,1: REM soft reset
 830 NEW
 900 REM --- List ---
-910 POKE 23613,PEEK 23613+2: REM ERR_SP: restore BREAK
+910 POKE r,3: POKE r+1,19: REM restore BREAK
 920 BORDER 0: POKE 23624,4: INK 4: PAPER 0: CLS
 930 POKE 23692,255: LIST PI: REM no scroll?
 940 STOP
@@ -453,7 +460,7 @@ def input_listing():
     at = {name: first + where for name, where in more.labels.items()}
     lines = INPUT.format(base=60000, beeps=BEEPS, decoder=DECODER, table=at["table"],
                          header=at["tape header"], wanted=at["wanted"], edge=at["edge"],
-                         savecode=at["savecode"])
+                         savecode=at["savecode"], errors=at["errors"])
     # as many instructions to a line as fit in two rows of a Spectrum's screen
     packed = []
     for code, text in load.lines() + scan.lines() + more.lines():

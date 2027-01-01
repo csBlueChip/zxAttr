@@ -46,6 +46,69 @@ The downside being that you need to extract the text
 after the attrbiutes are loaded - and that takes longer.
 ...Extracting the text only takes a few ms
 ...But loading the extractor is "expensive"
+
+v0.7 (combine)
+==============
+Can I combine both v05 and v06 in to 1 program?
+
+Yes. And I added more features. Most notably steg now has OVER
+
+Window
+
+* Spectrum-font buttons along the top: NEW, SAVE, MERGE and friends
+* Tools in two columns, all with icons
+* PAPER, INK, CLS and RUN FLASH match the Spectrum font
+* LIST, or F1, shows every key
+* CLS empties the picture, after asking
+
+Drawing
+
+* Eraser clears both layers and their text
+* New Circle tool
+* Shift fills rectangles and circles, even mid-drag
+* Fill and Eraser work inside a selection
+* Ctrl+0 to 7 sets the border
+
+Selecting
+
+* Ctrl adds to a selection; Ctrl+A selects everything
+* Arrow keys move ink, text or both
+* W swaps ink and paper
+* PgUp and PgDn move colours between layers
+* Cut, Del and Shift-paste use the border colour, not black
+
+Text
+
+* Alt prints characters over others (OVER)
+* Home, End, PgUp and PgDn jump the caret
+* T shows or hides text on every screen
+* Grey dots mark the spaces that keywords print
+
+Steg
+
+* Pictures can have hidden names
+* Steg line shows used and available bytes
+* Warns before text is lost
+* PEEK shows the whole steg, colour-coded
+
+Clipboards
+
+* Each keeps its own border and name
+* <-> swaps one with the main picture
+* # draws a grid over one
+* Each counts its text and free space
+
+Files
+
+* Save reuses the same file; Save as asks
+* One Export window replaces several confusing menu items
+* Double-click a file name to change it
+* Choose the fast loader: auto, attr or steg
+* Choose the pilot tone's length, and Next padding
+* Preview shows what you're exporting
+* Merge creates slideshow tapes directly
+* Tape browser shows program names and hidden text
+
 ```
 
 PS. Claude is 100% responsible for "reelmouth" and "chris" ...Their backstories that had me in stitches [qv. README's in their directories]

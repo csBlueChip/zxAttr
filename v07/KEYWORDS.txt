@@ -1,0 +1,121 @@
+zxattr v0.7 - KEYWORDS
+======================
+
+All 91 keywords of the 48K Spectrum. In a loader name each one costs a single
+byte, however long it is on screen. The ROM adds the spaces between words.
+
+
+BY TYPE
+
+  Many words appear more than once.
+
+  VERBS
+    BEEP, BIN, BORDER, CIRCLE, CLEAR, CLOSE #, CODE, CONTINUE, COPY, DIM,
+    DRAW, ERASE, FLASH, FORMAT, GO TO, INK, INPUT, LET, LINE, LIST, LOAD,
+    MERGE, MOVE, OPEN #, OUT, PAPER, PAUSE, PEEK, PLOT, POINT, POKE,
+    PRINT, RANDOMIZE, READ, RESTORE, RETURN, RUN, SAVE, STEP, STOP, TAB,
+    TAN, VERIFY
+
+  NOUNS
+    ABS, BEEP, BIN, BORDER, CAT, CIRCLE, CODE, COPY, DATA, DRAW, FLASH,
+    FORMAT, INK, INPUT, INVERSE, LINE, LIST, LOAD, MOVE, PAPER, PAUSE,
+    PEEK, PI, PLOT, POINT, POKE, PRINT, READ, RETURN, RUN, SAVE, SCREEN$,
+    SIN, STEP, STOP, TAB, TAN
+
+  ADJECTIVES
+    BRIGHT, CLEAR, CLOSE #, DIM, FLASH, INVERSE, NEW, NEXT, OPEN #, OUT,
+    OVER, PAPER, TAN
+
+  ADVERBS
+    CLEAR, CLOSE #, IN, NEXT, NOT, OUT, OVER, THEN
+
+  PREPOSITIONS
+    AT, FOR, IN, OUT, OVER, TO
+
+  CONJUNCTIONS
+    AND, COS, FOR, IF, OR
+
+  NAMES
+    LEN, PI, REM, VAL
+
+  ABBREVIATIONS
+    ACS, ASN, ATN, ATTR, CHR$, CLS, COS, DEF FN, EXP, FN, GO SUB, INKEY$,
+    INT, LEN, LLIST, LN, LPRINT, REM, RND, SGN, SQR, STR$, USR, VAL, VAL$
+
+  SYMBOLS
+    <=, >=, <>
+
+  SOUND-ALIKES
+    READ (red), NEW (knew), NOT (knot), TO (two, too), FOR (four),
+    PI (pie), BIN (been), SIN (sign, nearly), COS ('cos)
+
+  Single letters, such as A, I and K, also cost one byte each.
+  OPEN # and CLOSE # always print the #.
+
+
+BY CHR$ CODE
+
+  165 RND           188 SGN           211 OPEN #        234 REM
+  166 INKEY$        189 ABS           212 CLOSE #       235 FOR
+  167 PI            190 PEEK          213 MERGE         236 GO TO
+  168 FN            191 IN            214 VERIFY        237 GO SUB
+  169 POINT         192 USR           215 BEEP          238 INPUT
+  170 SCREEN$       193 STR$          216 CIRCLE        239 LOAD
+  171 ATTR          194 CHR$          217 INK           240 LIST
+  172 AT            195 NOT           218 PAPER         241 LET
+  173 TAB           196 BIN           219 FLASH         242 PAUSE
+  174 VAL$          197 OR            220 BRIGHT        243 NEXT
+  175 CODE          198 AND           221 INVERSE       244 POKE
+  176 VAL           199 <=            222 OVER          245 PRINT
+  177 LEN           200 >=            223 OUT           246 PLOT
+  178 SIN           201 <>            224 LPRINT        247 RUN
+  179 COS           202 LINE          225 LLIST         248 SAVE
+  180 TAN           203 THEN          226 STOP          249 RANDOMIZE
+  181 ASN           204 TO            227 READ          250 IF
+  182 ACS           205 STEP          228 DATA          251 CLS
+  183 ATN           206 DEF FN        229 RESTORE       252 DRAW
+  184 LN            207 CAT           230 NEW           253 CLEAR
+  185 EXP           208 FORMAT        231 BORDER        254 RETURN
+  186 INT           209 MOVE          232 CONTINUE      255 COPY
+  187 SQR           210 ERASE         233 DIM
+
+
+CONTROL CODES AND THEIR ARGUMENTS
+
+  Code  Name           Args  Values                          Total bytes
+     6  PRINT comma      0                                       1
+     8  Cursor left      0                                       1
+     9  Cursor right     0                                       1
+    13  ENTER            0                                       1
+    16  INK              1   0-7, 8 = keep, 9 = contrast         2
+    17  PAPER            1   0-7, 8 = keep, 9 = contrast         2
+    18  FLASH            1   0, 1, 8 = keep                      2
+    19  BRIGHT           1   0, 1, 8 = keep                      2
+    20  INVERSE          1   0, 1                                2
+    21  OVER             1   0, 1                                2
+    22  AT               2   row 0-21, column 0-31               3
+    23  TAB              2   low byte, high byte (MOD 32)        3
+
+  INK, FLASH and INVERSE here are the control codes, which change how the
+  text looks. The keywords of the same name only print the word.
+
+
+SENTENCES FOR LOADER NAMES
+
+  AT 1,0 takes 3 of the 10 bytes and puts the text over "Program:". That
+  leaves 7. The text must be at least 8 characters wide to cover it.
+
+  5 bytes   INPUT K TO LIST CODE
+  4 bytes   FLASH INK AND PAPER
+  6 bytes   BRIGHT INK FLASH OVER NEW PAPER
+  5 bytes   DRAW NEW ATTR IN SCREEN$
+  5 bytes   DRAW IN INK AND PAPER
+  4 bytes   POKE ATTR NOT SCREEN$
+  4 bytes   LOAD BRIGHT NEW SCREEN$
+  5 bytes   CONTINUE TO LOAD NEXT SCREEN$
+  5 bytes   PAUSE FOR NEW BRIGHT FLASH
+  4 bytes   IF BRIGHT THEN FLASH
+  5 bytes   STOP IF PAPER OVER INK
+  4 bytes   NOT PEEK OR POKE
+  3 bytes   NEW ATTR CODE
+  3 bytes   OVER AND OUT

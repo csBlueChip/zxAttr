@@ -1,0 +1,177 @@
+zxattr v0.7 - KEYS
+==================
+
+THE BUTTONS ALONG THE TOP
+
+  NEW                          new picture
+  OPEN #                       open a .bin, .tap or .tzx
+  CAT                          browse a tape
+  SAVE                         save to the same file. Shift-click or
+                               right-click: choose a file
+  SCREEN$                      export
+  MERGE                        make a slideshow
+  LIST                         this page
+  PEEK                         what is in the steg
+
+THE PROGRAM (zxattr.py)
+
+Mouse, on the picture
+  Left / right drag            draw with the L / R colour
+  Ctrl + either                the same, with the other BRIGHT level
+                               (with Keep on, toggles each square's own)
+  Replace tool, left drag      R colour becomes L colour
+  Replace tool, right drag     L colour becomes R colour
+  Rectangle, Circle            drag out a box. Hold Shift to fill it, at any
+                               time before you let go
+  Fill tool                    fill a patch of one colour. If there is a
+                               selection, click in it to fill all of it
+  Eraser tool, drag            both layers to the border colour, and no text.
+                               If there is a selection, only inside it
+  ... double-click             erase the whole selection
+  Text tool, left-click        put the caret there, then type
+  Text tool, right-click       remove a character; drag for more
+  Select tool, drag            select every square touched
+  Select tool, click           select one square
+  Select tool, Shift + click   select the connected patch of one colour
+  ... Shift + double-click     the same, joining diagonally too
+  ... Ctrl + any of those      add to the selection. Dragging from a square
+                               that is already selected takes away instead
+
+Mouse, elsewhere
+  Name box                     the picture's name. Enter or Esc when done
+  <-> under a clipboard        swap it with the main picture
+  Left / right-click a colour  set the L / R colour and its brightness
+  Left-click a border colour   set the border
+  CLS                          empty the picture, after asking
+  Drag on a clipboard          select, whichever tool is active. Ctrl and
+                               Shift work there too
+  Clipboard buttons            pen nib    ink
+                               page       paper
+                               ghost      dots of the other layer
+                               T          text on/off
+                               #          grid on/off
+                               lightning  flash
+                               disk       save (.bin)
+                               folder     load (.bin, .tap, .tzx)
+
+Moving a selection, or something being pasted
+  Arrow keys                   move it. While the ink layer is showing, that
+                               is the ink and its text
+  Ctrl + arrow keys            move the colours without the text
+  Shift + arrow keys           move the text without the colours
+  Click or Return              put it down
+  With Shift                   put it down, leaving out the border colour and
+                               squares with no text
+  Right-click or Esc           cancel. What was lifted goes back
+
+Drawing keys
+  P / I                        paper / ink layer
+  0 to 7                       L colour; again to swap bright and dim
+  Shift + 0 to 7               R colour; again to swap bright and dim
+  B                            Keep on/off (leave each square's own BRIGHT).
+                               L and R then mark both bright and dim
+  H                            ghost on/off (RUN FLASH has its own)
+  Ctrl + T                     text on/off
+  Ctrl + 0 to 7                border colour
+  N  L  R  C  F  T             pencil, line, rectangle, circle, fill, text
+  S  E  X                      select, eraser, replace
+
+Typing, once the Text tool has a caret
+  Letters, numbers and so on   type there. The drawing keys are off
+  Arrow keys                   move the caret
+  Enter                        next row, under where you clicked
+  Backspace / Del              remove the last character / this one
+  Esc                          stop typing, so that the drawing keys work
+
+Editing and files
+  Ctrl + A                     select everything
+  Ctrl + C / X                 copy / cut the active layer
+                               (both layers while it flashes)
+  Ctrl + Shift + C / X         copy / cut both layers. Text goes with the ink
+  Ctrl + V                     paste
+  Del                          clear the selection to the border colour
+  W                            swap ink and paper in the selection
+  PgUp                         move the selected paper up to the ink
+  PgDn                         move the selected ink down to the paper
+  Ctrl + Z / Y                 undo / redo
+  Ctrl + N / O / S             new / open / save
+  Ctrl + Shift + S             save as
+  Ctrl + E                     export
+
+Display
+  V                            RUN FLASH on/off
+  F1                           this page
+  F11                          full screen on/off; with V, picture only
+  Esc                          cancel a paste or selection,
+                               otherwise stop the flashing, then full screen
+
+THE MERGE WINDOW
+
+  Click a row                  show that picture
+  Drag a row                   change the order
+  Up / Down                    choose a row
+  Del                          remove it
+  Buttons by the picture       ink, paper, both flashing, ghost, text
+  Esc                          close
+
+THE EXPORT WINDOW
+
+  Double-click a name          change it. Enter keeps it, Esc does not
+  Enter                        create the files
+  Esc                          cancel
+
+THE PEEK WINDOW
+
+  Click, or arrow keys         mark the same place in the other box
+  Ctrl + A / C                 select everything / copy
+  Esc                          close
+
+THE TAPE BROWSER
+
+  Up / Down                    choose a block
+  Left / Right                 move one byte
+  Page Up / Page Down          move back / forward 32 bytes
+  Hex box, then Enter          go to that position
+  Up and down buttons          one byte forward / back; hold to repeat
+  Buttons by the picture       ink, paper, both flashing, and hidden text
+  Esc                          cancel
+
+THE DEMO AND SLIDESHOW TAPES
+
+  P                            view the paper layer, still
+  I                            view the ink layer, still
+  F                            view both, flashing
+  S                            save what you see, headerless. Hidden text is
+                               saved too
+  Symbol Shift + S             save what you see, with a header
+                               The next four are for slideshows. On a demo
+                               they only go boop
+  L or J                       load the next headerless picture
+  Symbol Shift + L or J        load the next picture that has a header
+  Caps Shift + L or J          load a SCREEN$ and keep only its attributes
+  0 to 7                       border colour
+  K                            stop, and list the program in green. It does
+                               not pause: LIST 400 shows it from line 400.
+                               LIST on its own shows something else
+  BREAK                        soft reset on a Next, NEW on a Spectrum
+
+  Saving
+    There is no "Start tape" message. Start recording while the top left
+    square counts 5 4 3 2 1. Any other key skips to the next number.
+
+  Loading
+    L skips everything but our own headerless pictures, and Symbol Shift + L
+    everything but a picture with a header. BREAK stops looking.
+    On a .tap in an emulator or a Next, the tape may start again from the
+    beginning when it runs out.
+    The border changes too, if the picture has one hidden in it.
+    Press the key, then play the tape. Two beeps: it loaded. One low beep:
+    it did not. FLASH is always on afterwards.
+
+  SPACE or BREAK cancels a save or load once the tape is running. While the
+  program itself is loading, BREAK resets the Spectrum.
+  Let go of the keys and the picture carries on.
+
+THE FAST TAPE
+
+  BREAK                        reset

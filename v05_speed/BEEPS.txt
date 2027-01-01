@@ -1,5 +1,5 @@
-zxattr 0.5.16 - BEEPS
-=====================
+zxattr v0.5 - BEEPS
+===================
 
 A BBC Model B goes "boop-bip" when it is switched on. Both tapes play a copy
 of it once the picture has loaded. This is how the notes and timings were

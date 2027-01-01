@@ -1,5 +1,5 @@
-zxattr 0.5.16 - KEYS
-====================
+zxattr v0.5 - KEYS
+==================
 
 THE PROGRAM (zxattr.py)
 

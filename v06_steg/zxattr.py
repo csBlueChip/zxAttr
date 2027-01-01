@@ -1,4 +1,4 @@
-"""zxattr 0.6.02 - draw ZX Spectrum pictures using attributes, and a little text.
+"""zxattr 0.6.04 - draw ZX Spectrum pictures using attributes, and a little text.
 
 Run:  python zxattr.py      (Python 3.8+, standard library only)
 
@@ -17,7 +17,7 @@ import tkinter as tk
 import zlib
 from tkinter import filedialog, font, messagebox, ttk
 
-VERSION = "0.6.02"
+VERSION = "0.6.04"
 COLS, ROWS = 32, 24
 SIZE = COLS * ROWS
 FLASH, BRIGHT = 0x80, 0x40
@@ -83,7 +83,7 @@ def read_bin(path):
 # 128-143 a block graphic, and 160-255 a character in INVERSE.
 NO_TEXT = bytes(SIZE)
 
-# The shapes of characters 32-127: the Spectrum's own, (c) Amstrad plc
+# The shapes of characters 32-127: the Spectrum's own, (C) Amstrad, now part of Sky
 FONT = zlib.decompress(base64.b64decode(
     "eNo1UrFq40AQHYQ4lsOELVyocLEYcSypXIqwiGUZjHFxhTFXpEhhQrjSpQqhIn+RMj96l/dmlUHsMLNv3syblchqHiZe"
     "pO9r3C89PhE3xvHn6OT26vyvI3DRP+oT8r7iWgdrRQIJAhJbN7otvIN3FeMqePzu1XU4mtYRn47nyy0hF8EDRCpNygv9"
@@ -493,6 +493,11 @@ def library():
     a.add("PUSH HL", 229).add("JP 2436", 195, 132, 9)
     a.label("tape header").add("CODE", 3).add("name", 219, *b" " * 9)
     a.add("768 bytes, 22528", 0, 3, 0, 88, 0, CODE_MARK)
+
+    # where BREAK goes, or any other error: on to the next statement. The LD puts the stack
+    # back where it was, so the address of this is never below it. An interrupt could write
+    # over it there, and once in a while that is what used to happen
+    a.label("errors").add("LD SP,(23613)", 237, 123, 61, 92).add("JP 7037", 195, 125, 27)
     return a
 
 
@@ -588,7 +593,9 @@ INPUT = """\
 210 {beeps}
 300 REM --- Get Ready ---
 320 LET v=0: REM view 0=flash 1=paper 2=ink
-330 POKE 23614,PEEK 23731: POKE 23613,PEEK 23730-5: REM ERR_SP: ignore BREAK
+330 LET r=PEEK 23730+256*PEEK 23731-3: RANDOMIZE a+{errors}
+335 POKE r,PEEK 23670: POKE r+1,PEEK 23671: RANDOMIZE r
+340 POKE 23613,PEEK 23670: POKE 23614,PEEK 23671: REM ignore BREAK
 400 REM --- Key Loop ---
 410 LET c=IN 65278: LET s=IN 32766
 420 IF c=2*INT (c/2) AND s=2*INT (s/2) THEN GO TO 810
@@ -641,7 +648,7 @@ INPUT = """\
 820 IF m=10 OR m=8 THEN OUT 9275,2: OUT 9531,1: REM soft reset
 830 NEW
 900 REM --- List ---
-910 POKE 23613,PEEK 23613+2: REM ERR_SP: restore BREAK
+910 POKE r,3: POKE r+1,19: REM restore BREAK
 920 BORDER 0: POKE 23624,4: INK 4: PAPER 0: CLS
 930 POKE 23692,255: LIST PI: REM no scroll?
 940 STOP
@@ -705,14 +712,16 @@ def input_listing():
     at = {name: first + where for name, where in more.labels.items()}
     lines = INPUT.format(base=60000, beeps=BEEPS, decoder=DECODER, table=at["table"],
                          header=at["tape header"], wanted=at["wanted"], edge=at["edge"],
-                         savecode=at["savecode"],
+                         savecode=at["savecode"], errors=at["errors"],
                          text=load.size + scan.size)
-    # up to five rows of a Spectrum's screen to a line, or K would stop to ask "scroll?"
+    # up to five rows of a Spectrum's screen to a line, or three if it has two labels: any
+    # longer, and K would stop to ask "scroll?"
     packed = []
     for code, text in load.lines() + scan.lines() + text.lines() + more.lines():
-        if packed and ": " not in text and "RET" not in packed[-1][1].split("; "):
+        if packed and "RET" not in packed[-1][1].split("; "):
             both = packed[-1][0] + code, packed[-1][1] + "; " + text
-            if len('1010 DATA "%s": REM %s' % (bytes(both[0]).hex(), both[1])) <= 5 * COLS:
+            rows = 3 if ": " in text else 5
+            if len('1010 DATA "%s": REM %s' % (bytes(both[0]).hex(), both[1])) <= rows * COLS:
                 packed[-1] = both
                 continue
         packed.append((code, text))
@@ -1006,7 +1015,8 @@ def find_picture(blocks):
             if owner and owner[0] == 0 and good:
                 border = basic_border(data)
                 if loader_stub().code() in data or owner[5].startswith(b"zxattr "):
-                    flagged = owner[5] == MAIN_NAME or text_stub(False).code() in data
+                    flagged = (re.match(rb"zxattr \d{3}", owner[5]) and owner[5] >= MAIN_NAME
+                               or text_stub(False).code() in data)
             if len(data) not in (SIZE, 9 * SIZE) or owner and owner[0] in (0, 1, 2):
                 continue
             if not good:

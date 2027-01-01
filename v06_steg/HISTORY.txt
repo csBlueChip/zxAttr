@@ -1,6 +1,19 @@
 zxattr - HISTORY
 ================
 
+0.6.04   31 December 2026
+
+    - BREAK on a loaded input tape could freeze the Spectrum, though very
+      rarely. LOADER.txt explains it.
+    - Demo and slideshow tapes from 0.7 open with their text and border.
+
+
+0.6.03   31 December 2026
+
+    - The Spectrum's font is credited to Amstrad, now part of Sky. Nothing
+      else has changed.
+
+
 0.6.02   30 December 2026
 
     - Pictures save as name.bin. The border is hidden in the picture, so it no

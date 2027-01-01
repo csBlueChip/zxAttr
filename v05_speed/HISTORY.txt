@@ -1,6 +1,12 @@
 zxattr - HISTORY
 ================
 
+0.5.17   31 December 2026
+
+    - BREAK on a loaded input tape could freeze the Spectrum, though very
+      rarely. LOADER.txt explains it.
+
+
 0.5.16   30 December 2026
 
     - library.asm: a commented listing of the input tape's machine code.

@@ -9,8 +9,8 @@ With that said: "Share and enjoy"...
 
 ==============================================================================
 
-zxattr 0.5.16 - README
-======================
+zxattr v0.5 - README
+====================
 
 Draw ZX Spectrum pictures using only the attributes: 32 x 24 squares, two
 layers (paper and ink), and FLASH swapping between them. No pixels.

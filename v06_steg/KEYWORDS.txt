@@ -1,5 +1,5 @@
-zxattr 0.6.02 - KEYWORDS
-========================
+zxattr v0.6 - KEYWORDS
+======================
 
 All 91 keywords of the 48K Spectrum. In a loader name each one costs a single
 byte, however long it is on screen. The ROM adds the spaces between words.

@@ -1,0 +1,374 @@
+zxattr - HISTORY
+================
+
+0.7.12   1 January 2027
+
+    - Text with OVER can be printed again without rubbing itself out, so the
+      demo and slideshow programs are back to how they were in 0.7.10.
+
+
+0.7.11   1 January 2027
+
+    - OVER: hold Alt while you type, or click in the Text window, to print over
+      what is there. Older versions can't read text that uses it.
+    - Del and Backspace clear the whole square.
+    - Home, End, PgUp and PgDn move the caret to the edges of the screen.
+    - Export has a preview, and a choice of fast loader: auto, attr or steg.
+      The picture on a fast tape now always has its whole steg.
+    - Text on the bottom row takes fewer bytes.
+    - Demos wipe the pixels before they print the text again.
+    - The steg line says Available, not Free.
+
+
+0.7.10   31 December 2026
+
+    - PEEK's colours are easier to tell apart.
+
+
+0.7.09   31 December 2026
+
+    - PEEK is in colour, and bold.
+    - The dots for keywords' spaces are always the ones that will be printed.
+      Some were missing, and some stayed after their keyword had gone.
+
+
+0.7.08   31 December 2026
+
+    - The lower box in PEEK shows the whole steg, not just the text: strings in
+      hex, and everything else in binary.
+
+
+0.7.07   31 December 2026
+
+    - The Spectrum font on the buttons is half the size, and the buttons along
+      the top are spaced evenly, one character apart.
+    - No double blank lines in the keys.
+
+
+0.7.06   31 December 2026
+
+    - A row of buttons along the top, named after keywords, in the Spectrum's
+      font. PAPER, INK, CLS and RUN FLASH use it too.
+    - LIST shows every key. So does F1.
+    - PEEK shows exactly what is in the steg, bit by bit, with the text in hex.
+    - Save goes back to the same file. Save as chooses a new one.
+    - Circle, a new tool. Shift fills a rectangle or circle, so there is no
+      Filled rectangle tool any more.
+    - Ctrl + 0 to 7 sets the border.
+    - Pencil is now N, and Erase is called Eraser. Clear is now CLS.
+
+
+0.7.05   31 December 2026
+
+    - The steg line no longer disappears when there is too much text.
+
+
+0.7.04   31 December 2026
+
+    - How full the steg is now shows in the bottom right corner of the border.
+
+
+0.7.03   31 December 2026
+
+    - A # button on each clipboard draws a grid over it.
+    - How full the steg is has moved to the bottom right, under the picture. It
+      also says how much room there is if the name and version go in too.
+    - Dots only mark the spaces that come with keywords, not ones you type.
+    - loader.fast.text.bas is now called loader.fast.steg.bas.
+
+
+0.7.02   31 December 2026
+
+    - A picture can have a name, hidden in it after the text with the version
+      that saved it. BlueChip's idea. Type it in the box over the picture.
+      0.6 and the tapes ignore both.
+    - The same line shows how much text there is room for, and how much is
+      used. Too much can now be saved, after a warning, with the end cut off.
+    - Clipboards keep their own border and name, and show them, with a count of
+      their text. The <-> button swaps one with the main picture.
+    - Shift + click leaves out the border colour of the picture that the piece
+      came from.
+    - Export: the notes are clearer, and Create goes red if text will be lost.
+    - The tape browser shows names.
+    - Only zxattr.py and this file give the full version number now.
+
+
+0.7.01   31 December 2026
+
+    - Erase, a new tool: both layers to the border colour, and no text.
+    - Fill and Erase keep the selection, and work inside it. Click with Fill to
+      colour all of it, or double-click with Erase to clear all of it.
+    - 0.5.17 and 0.6.04 have the BREAK fix too.
+
+
+0.7.00   31 December 2026
+
+    One program again. It makes the tapes of both 0.5 and 0.6.
+
+    Making files
+    - File > Export replaces Save all, Export all and the separate items. Tick
+      what you want, and double-click a name to change it.
+    - .demo tapes replace .input ones. Loading is switched off, and its keys
+      only go boop.
+    - .fast tapes replace .fchr. A picture with no text gets the 0.5 tape,
+      byte for byte.
+    - Tools > Merge now has a Create button, and makes slideshow.tap and
+      slideshow.tzx. L works on those. INPUT L TO LOAD NEXT flashes over the
+      first picture until a key is pressed.
+    - .tzx tapes: 5 seconds of pilot tone to start a demo or slideshow, and 1.6
+      before everything else. You can choose from 1.4 to 5. The padding for
+      the Next's Pi is optional, and only for files under 16 KB.
+    - BREAK on a demo could freeze the Spectrum, though very rarely. 0.5 and
+      0.6 did the same. LOADER.txt explains it.
+
+    Editing
+    - Add to a selection with Ctrl. Ctrl+A selects everything.
+    - The arrow keys move a selection: ink, text or both.
+    - Cut, Del and moving leave the border colour, not black. Pasting with
+      Shift leaves out the border colour, not black.
+    - Ink pasted on to paper sends its text to the ink.
+    - W swaps ink and paper. PgUp and PgDn move colours between them.
+    - Clear empties the picture, after asking.
+
+    Text
+    - A T button on every screen hides the text. Hidden text is left alone by
+      cut, copy, Del and moving.
+    - Spaces show as grey dots, including those that come with keywords.
+    - The counter is now used/available+spare, like 36/77+3.
+    - No more INVERSE. W does the same job.
+
+    The tape browser
+    - Names are shown as the ROM prints them, control codes and all.
+    - Pictures show what is hidden in them.
+    - T shows hidden text and borders, wherever the slider is.
+
+    0.6 can open these tapes. Before 0.6.04, a demo or slideshow loses its text
+    and gets the wrong border.
+
+
+0.6.03   31 December 2026
+
+    - The Spectrum's font is credited to Amstrad, now part of Sky. Nothing
+      else has changed.
+
+
+0.6.02   30 December 2026
+
+    - Pictures save as name.bin. The border is hidden in the picture, so it no
+      longer has to be in the name. Old name.b3.bin files still open.
+    - The hidden border and text now start with a flag, so that a picture from
+      somewhere else can't be mistaken for one of ours. BlueChip's idea.
+    - So a picture needs five solid squares, not three, and it needs them to
+      be saved as well as to go on a tape.
+    - Correction: LOADER.txt said that 77 bytes of text take 50 ms to print.
+      Chris takes 176.
+
+
+0.6.01   30 December 2026
+
+    - library.asm: a commented listing of the input tape's machine code.
+    - The code that saves with a header no longer needs the jump table. So
+      every routine can be used on its own, at any address.
+    - LIST on the input tape shows a page of teletext. K does LIST PI, so it
+      still lists the program.
+    - Chris is signed in dark blue.
+    - 0.5.16 is this version without the text.
+
+
+0.6.00   30 December 2026
+
+    - Text. Type on the picture with the Text tool, or pick characters, block
+      graphics and keywords from its window. It is stored inside the picture,
+      in the FLASH bits of solid squares, so files are no bigger.
+    - A count of the bytes available, used and left.
+    - Both tapes print the text once the picture has loaded, on any of the 24
+      rows. The .gif shows it too.
+    - .fchr tapes replace .fast ones. They are the same, with the text. Old
+      .fast tapes still open.
+    - Chris, a printer who talks, in demo/chris and in the second row of the
+      merge window.
+    - Reelmouth has READ INPUT.txt hidden in him, so his bar is no longer
+      empty when L brings him round again.
+    - Input tape: L clears the old text first. BREAK puts it back.
+
+
+0.5.15   30 December 2026
+
+    - The machine code in the input tape is stored as hex, and unpacked by
+      machine code. That saves about 9 seconds of loading, and the 3 second
+      wait before the first picture's keys work.
+    - The .input.tzx tapes load in about 50 seconds.
+    - Light copy protection, on both tapes. MERGE crashes, BREAK and tape
+      errors reset the Spectrum while loading, and LIST says NICE TRY. K on
+      the input tape still lists the program.
+    - Fast tape: BREAK resets the Spectrum. It used to stop the program.
+
+
+0.5.14   30 December 2026
+
+    - Our pictures have a block ID of their own: 188, or $BC, for BlueChip,
+      whose idea it was. L takes only those and S saves them, so L cannot
+      load anything else by mistake. It no longer loads headerless pictures
+      saved by earlier tapes, but zxattr still opens them.
+    - Reelmouth loads in one go, not two halves. L brings him round again on
+      a tape that loops.
+    - The .input.tzx tapes have short pilot tones, and load in about 60
+      seconds. Merged ones leave time to press L after each picture.
+    - The bar behind READ INPUT.txt fits it, with one space either side.
+
+
+0.5.13   30 December 2026
+
+    - The .full tapes are now called .input, because that is the difference:
+      they take input, and the .fast ones do not. Old .full tapes still open.
+    - Input tapes are all named READ INPUT.txt, on the flashing bar. INPUT.txt
+      lists the keys, and is written beside every input tape.
+    - Every picture on a tape carries its own border, hidden in the FLASH bits
+      of three solid squares. BlueChip's idea. A picture without three cannot
+      go on a tape, and zxattr says so.
+    - Merged pictures no longer need headers, so each loads 5 seconds sooner.
+      Merged and ordinary tapes are now the same program.
+    - Input tape: S and L are now headerless, and Symbol Shift + S and L use
+      a header. They were the other way round.
+    - The merge window starts with reelfull in the first row.
+    - MERGE and the tape exports suggest a name with no .tap on the end.
+    - Browse tape finds a hidden border too.
+    - stuffed.b0.bin is now reelfull.b0.bin.
+
+
+0.5.12   30 December 2026
+
+    - Merged tapes: the loader is now named PAUSE FOR DATA TO LOAD. It stays
+      above Reelmouth, on a flashing bar, until the first picture loads.
+      Nothing on the screen mentions L any more, but it works as before.
+
+
+0.5.11   30 December 2026
+
+    - Full and merged tapes have a loading screen: Reelmouth, by Claude. A
+      small first program loads it, then the main program loads behind it.
+      These tapes take about 20 seconds longer. The fast tape is unchanged.
+    - Your picture now draws over the loading screen, with no blank screen in
+      between. CLEAR and CLS had to go, as both blank it, so the machine code
+      moved from just below the UDGs to 60000.
+    - "Program:" never appears over a picture.
+    - Merged tapes: the message is at the bottom, away from the loading
+      screen until its last second.
+    - Demo pictures added, in demo/reelmouth.
+
+
+0.5.10   30 December 2026
+
+    - File > Export all writes the four tapes and the .gif under one name.
+
+
+0.5.09   30 December 2026
+
+    - File > Save all writes every format under one name.
+    - The padding in .tzx tapes is for a Spectrum Next KS3 with a Pi, where
+      .pisend is version 2.63. The documents now say so.
+
+
+0.5.08   30 December 2026
+
+    - Icons on the buttons.
+    - Ghost works while flashing: on the clipboards, in the merge window, and
+      in the main View, which has a Ghost box of its own.
+    - The View button turns green while it is flashing.
+    - With Keep on, L and R are marked on both the bright and dim boxes.
+    - .tzx tapes are padded to over 16 KB. See LOADER.txt.
+    - Correction: 0.5.07 said a Spectrum Next's Pi would not play a tape with
+      no title block. That was wrong. Small files fail at random there.
+
+
+0.5.07   30 December 2026
+
+    - Tools > Merge puts any number of pictures on one tape. Its loader is
+      named INPUT L TO LOAD NEXT SCREEN$.
+    - Borders are stored in tape headers, on merged tapes and by S.
+    - .tzx tapes start with a title block.
+    - Full tape: J does the same as L, as the J key has LOAD on it.
+    - Full tape: the bottom two lines are now cleared to black too.
+    - Full tape: K lists in green all the way down, without "scroll?".
+    - Full tape: FLASH on and off share one loop.
+
+
+0.5.06   30 December 2026
+
+    - Full tape: L and Caps Shift + L check what a header is for. Before, L
+      accepted any header, so a tape playing from the start again put its own
+      BASIC on the screen as coloured garbage.
+    - Full tape: Symbol Shift + L skips anything that has a header.
+    - Full tape: BREAK works while looking for a picture on a virtual tape.
+    - Known problem: the .tzx tapes convert correctly with the same tool a
+      Spectrum Next uses, but did not play when tried on one. Use the .tap.
+
+
+0.5.05   30 December 2026
+
+    - Exports .tzx tapes as well as .tap. The fast .tzx has short pilot
+      tones, and loads in about 11 seconds.
+    - Opens and browses .tzx tapes.
+    - Fast tape: the first BEEP uses VAL, saving 6 bytes.
+
+
+0.5.04   30 December 2026
+
+    - Tape browser: hunt through any block of a tape for a picture, as
+      attributes or as a full SCREEN$. It opens by itself when a tape has no
+      obvious picture, and from File > Browse tape.
+
+
+0.5.03   30 December 2026
+
+    - BEEPS.txt added: how the BBC start-up beeps were measured and copied.
+    - TRICKS.txt explains why SGN PI, NOT PI and VAL save bytes.
+    - The program and tapes are unchanged.
+
+
+0.5.02   30 December 2026
+
+    - Fast tape: calls its machine code by its real address, 23760. It used
+      to say USR 0 and hide the address, so typing the listing in, or editing
+      the line, would have reset the Spectrum.
+    - TRICKS.txt added, and the hidden number trick explained in README.txt.
+
+
+0.5.01   30 December 2026
+
+    - Open and the clipboards' L button read .tap files as well as .bin.
+
+
+0.5.00   30 December 2026
+
+  The first numbered version. The program was called AttrPaint until now.
+
+  New since the last AttrPaint
+    - Renamed to zxattr, with the version in the window title.
+    - Export writes two tapes, name.full.tap and name.fast.tap.
+    - Loader names built from keyword tokens:
+        full   INPUT K TO LIST CODE
+        fast   FLASH LOAD
+    - Both tapes play the BBC Model B start-up beeps after loading.
+    - Fast tape: load routine in a REM, no wasted bytes, then hang.
+    - Full tape: P, I and F views, save and load with or without a header,
+      SCREEN$ loading, border keys, and a countdown before saving.
+    - Full tape's routines moved below the UDGs, so the UDGs survive.
+    - Text files added.
+
+
+BEFORE THAT
+
+  These builds had no version numbers. In order:
+
+  1.  Paper and ink layers, ghost, pencil, line, rectangles, fill, eraser,
+      undo, FLASH view, .bin, .tap and animated .gif.
+  2.  Window can be resized, full screen, a colour for each mouse button
+      (which replaced the eraser), replace brush.
+  3.  Select, cut, copy and paste.
+  4.  Cursor crosshair, select includes every square touched, copy both
+      layers, Ctrl to draw with the other BRIGHT, three clipboards.
+  5.  Shift + click selects a patch of colour, double-click adds diagonals.
+  6.  Separate bright and dim swatches, crosshair suits the colours under it.
+  7.  Tape: K stops the program and lists it.
+  8.  Tape: loader named with CHR$ 23, CHR$ 0 and "BlueChip".

@@ -1,4 +1,4 @@
-; zxattr 0.6.02 - the machine code library
+; zxattr v0.6 - the machine code library
 ;
 ; Everything here works at any address. The only fixed addresses in it are in
 ; the ROM, the system variables, the printer buffer and the screen. So load the
@@ -349,6 +349,15 @@
 0192  00 58        DB $00,$58      ; start 22528
 0194  00 BC        DB $00,$BC      ; LOAD ignores these. 188 says that the
                                    ;   picture is ours
+
+; ERRORS: where BREAK goes, so that BASIC carries on. Not to be called. Put its
+; address on the stack, where the ROM's own is ($1303, 3 below RAMTOP),
+; and the address of that in ERR SP.
+;       The ROM has just taken this address off the stack. LD SP puts it back,
+;       so it is never below the stack, where an interrupt would write over it.
+      errors:
+0196  ED 7B 3D 5C  LD SP,($5C3D)   ; ERR SP
+019A  C3 7D 1B     JP $1B7D        ; STMT-R-1: the next statement
 
 
 .org  $0000

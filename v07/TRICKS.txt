@@ -1,0 +1,292 @@
+zxattr v0.7 - TRICKS
+====================
+
+Every trick in the tape loaders, with its cost. LOADER.txt shows where
+each one is used. They are for the 48K Spectrum with the UK Sinclair ROM.
+
+
+TAPE AND NAMES
+
+ 1. No header on the picture  (both tapes)
+    BASIC cannot load a block without a header, but the ROM can. Set IX to
+    the address, DE to the length, A to the block's ID and carry, then call
+    it.
+    Saves about six seconds of tape.
+    Cost: LOAD "" CODE cannot read the block.
+
+ 2. Entering the ROM at 2050, not 1366  (both)
+    1366 loads a block but says nothing if it fails. 2050 calls it, then
+    gives "R Tape loading error" if it needs to.
+
+ 3. Control codes in the loader name  (both)     by BlueChip
+    The ROM prints the name like any other text, so AT, FLASH and INVERSE
+    work inside it.
+    Cost: each code uses up some of the 10 bytes. AT needs three.
+
+ 4. Printing over "Program:"  (not used now)     by BlueChip
+    LOAD prints "Program: " at the start of row 1, then the name. If the name
+    begins with AT 1,0 it goes back and prints on top. INPUT K TO LIST CODE,
+    the name until 0.5.12, is 20 characters: nothing of "Program:" is left.
+    Cost: the text must be at least 8 characters wide. TAB 0 will not do, as
+    TAB only moves forwards.
+
+ 5. Keywords in the loader name  (both)     by BlueChip
+    A keyword is one byte, but the ROM prints the whole word and its spaces.
+    PAUSE FOR DATA TO LOAD is only five bytes. See KEYWORDS.txt.
+
+ 6. Closing the gap after a keyword  (demo)     by BlueChip
+    The ROM puts a space after most keywords. CHR$ 8 moves back over it, so
+    INPUT, CHR$ 8, ".txt" prints INPUT.txt. LOAD, 8, IN, 8, G is LOADING, in
+    five bytes instead of seven.
+
+ 7. Knowing the wrong block from its first byte  (demo)
+    Ask the ROM for one block ID, and if another arrives it stops at the
+    first byte. Nothing has been stored, and DE still holds the length asked
+    for. So DE tells "wrong kind of block" from "damaged block".
+
+ 8. Jumping past "Start tape, then press any key"  (demo)
+    That message would overwrite the bottom two rows of the picture before
+    they were saved. Entering the ROM at 2436, just after it, avoids that.
+    Cost: you must already be recording, hence the countdown.
+
+ 9. Silencing LOAD  (demo)
+    POKE 23739,111 sends everything printed on the main screen to a RET in
+    the ROM. So the second LOAD "" cannot write "Program:" on the picture.
+    POKE 23739,244 switches printing back on.
+    Cost: until then, LIST and PRINT show nothing.
+
+10. Loading BASIC without a header  (not used)
+    The first program could load the second with no header on the tape, and
+    save about 6 seconds. Copy a ready-made 17 byte header to 23296. Then:
+
+        LD IX,23296         221 33 0 91     the header
+        LD SP,(23613)       237 123 61 92   forget what called us
+        LD HL,7030          33 118 27       "next statement" in the ROM,
+        PUSH HL             229             to go to afterwards
+        LD HL,(23635)       42 83 92        where BASIC starts
+        JP 2163             195 115 8       LOAD, just after the header
+
+    The ROM makes room, loads the program and runs it. Tested in a simulated
+    48K. The code can be in the program that gets replaced, as it never comes
+    back. It was left out because LOAD "" is simpler and works anywhere.
+
+11. An ID of our own  (both)     by BlueChip
+    Every block starts with an ID: 0 for a header, 255 for data. The ROM
+    never uses the 254 in between. Our pictures have 188, which is $BC, for
+    BlueChip. L asks for that, and every header, program and stranger's file
+    goes past by itself.
+    Cost: only a loader that asks for 188 can load them.
+
+
+BASIC
+
+12. Machine code in the first line  (both)     by BlueChip
+    BASIC starts at 23755, and a line has five bytes before its text begins.
+    So whatever comes after REM is always at 23760.
+    Cost: an Interface 1 moves BASIC up, and then it is not.
+
+13. The hidden number  (not used)
+    A number can show one value and mean another. README.txt explains it,
+    and why it was left out.
+
+14. Small numbers  (fast)
+    Every plain number in a program carries six extra bytes: a marker, and
+    five hidden bytes holding its value. So "1" costs seven bytes, not one.
+    The way round it is to write no digits, or to hide them from BASIC.
+
+    SGN PI, for 1: two bytes instead of seven.
+        PI is a keyword: one byte, nothing hidden. SGN gives the sign of a
+        number: -1, 0 or 1. PI is positive, so the answer is 1.
+
+    NOT PI, for 0: two bytes instead of seven.
+        To the Spectrum, zero is false and anything else is true. PI is not
+        zero, so it is true. NOT true is false, which is 0.
+
+    VAL "123", for 123: six bytes instead of nine.
+        Between quotes the digits are only text, so BASIC adds no hidden
+        bytes. VAL turns the text into a number when the line runs. It costs
+        three bytes (VAL and two quotes) instead of six, so it always saves
+        three.
+
+    GO TO PI, for GO TO 3: two bytes instead of eight.
+        GO TO rounds to a whole line number, and 3.14 becomes 3.
+
+    Cost: they run slower, VAL most of all, as it reads its text every
+    time. They only pay on a tape, where each byte takes about 6 ms.
+
+15. POKE 23694,255  (both)
+    Everything printed after this takes its colours from the screen. So
+    spaces can wipe text off the picture without changing its colours.
+
+16. DATA in hex  (demo)
+    DATA "CD541F" is 19 bytes shorter than DATA 205,84,31, as text has no
+    hidden numbers. Machine code finds the DATA lines and decodes them, far
+    faster than READ. LOADER.txt lists it.
+    Cost: the decoder has to be there first, so the loading screen's program
+    brings it.
+
+17. RANDOMIZE to pass a number  (demo)
+    RANDOMIZE a stores a in 23670 and 23671 (SEED), low byte first. One
+    keyword does the work of two POKEs, and machine code can pick it up with
+    LD HL,(23670).
+    Cost: RANDOMIZE 0 stores the clock instead.
+
+18. Ignoring BREAK  (demo)     by BlueChip
+    BREAK counts as an error. 23613 (ERR SP) says where on the stack to find
+    the address to go to after one. Point it at "next statement" in the ROM,
+    and the program carries on. Lowering ERR SP by 2 is enough to find that.
+    Cost: it hides every other error too. GO SUB and CLEAR undo it.
+
+    Until 0.7 it was done just like that. But the address was then below the
+    stack, where an interrupt can write over it. If one came at exactly the
+    wrong moment, the Spectrum froze: perhaps one BREAK in several hundred.
+    Now ERR SP stays where it was. The address on the stack is changed, to
+    seven bytes that put the stack back and then go to the next statement:
+
+        LD SP,(23613)       237 123 61 92
+        JP 7037             195 125 27
+
+19. Spotting an error that cannot be shown  (demo)
+    POKE 23610,255 before loading. If it is still 255 afterwards, it worked.
+    This is how the program knows whether to play one beep or two.
+
+20. Reading keys from the ports  (demo)     by BlueChip
+    IN 65278 and IN 32766 read Caps Shift and SPACE directly: bit 0 is 0 when
+    the key is down. That finds BREAK, and tells Caps Shift from CAPS LOCK.
+
+21. A longer listing without "scroll?"  (demo)     by BlueChip
+    23692 (SCR CT) counts down as the screen scrolls, and the ROM asks
+    "scroll?" when it runs out. POKE it with 255 just before LIST.
+    Cost: BREAK does not stop the list, and it only lasts for 255 lines.
+    This program uses about 250 of them.
+
+22. One colour all the way down  (demo)
+    CLS takes the colour of the bottom two lines from 23624 (BORDCR), not
+    from PAPER and INK. K POKEs it with 4 before CLS, so they turn green on
+    black like the rest.
+
+23. Loading without a blank screen  (demo)
+    CLEAR also does a CLS, which would wipe the loading screen. The machine
+    code sits at 60000 instead, in the gap between BASIC and its stack, so it
+    needs no CLEAR to protect it.
+    Cost: it only works while the program is small enough to leave a gap.
+
+24. A border where nobody can see it  (demo)     by BlueChip
+    FLASH swaps ink and paper. If they are the same colour, nothing changes,
+    so in those squares the FLASH bit is free. The first two are a flag, off
+    then on, to say that something is hidden. The next three hold the border
+    colour. No header and no extra bytes, and the picture looks
+    exactly the same. LOADER.txt has the details.
+    Cost: the picture needs five such squares, so zxattr insists on it.
+
+25. Text where nobody can see it  (both)     by BlueChip
+    The same trick, with all the other solid squares: eight to a byte. Most
+    pictures have room for 60 or 70 characters, or far more in keywords. The
+    text is a PRINT string, so the ROM does all the work of showing it.
+    What is left holds the picture's name and the version that saved it.
+    Cost: painting over solid squares leaves less room for the text.
+
+26. Printing on the bottom two lines  (both)     by BlueChip
+    23659 (DF SZ) is how many rows the ROM keeps for itself. POKE it with 0
+    and PRINT can use all 24. AT still refuses row 23, but ENTER from row 22
+    gets there. Even the last square works.
+    Cost: an error message with nowhere to go crashes the Spectrum. Put the
+    2 back straight away.
+
+27. The cheapest way across  (both)     by BlueChip
+    AT and TAB cost three bytes. PRINT's comma, CHR$ 6, costs one, and goes to
+    column 16 or the start of the next row. So column 17 is two bytes: comma,
+    space. zxattr tries every way and keeps the shortest.
+
+28. The border in the header  (not used now)     by BlueChip
+    LOAD ignores the last two bytes of a CODE header, so there is room for
+    the border colour, and a mark to say it is there.
+    Cost: every picture needs a header, which takes five seconds or more.
+
+
+PROTECTION
+
+29. BREAK is a reset  (both)
+    POKE 23614,61: POKE 23613,0 points ERR SP at 15616 in the ROM. After an
+    error, the ROM takes the address to go to from there. It is the SPACE
+    character, all zeros, so it goes to 0 and resets. BREAK is an error.
+    Cost: so is a tape error. You never see what went wrong.
+
+30. MERGE crashes  (both)     by BlueChip
+    Put a line on the end numbered over 16383. LOAD and RUN take it for the
+    end of the program, but MERGE falls over it. These tapes use 65535.
+    Cost: the line can never run. From 10000 to 16383 a line does run, and
+    cannot be edited, but MERGE does not mind it. Nor does it mind 32768.
+
+31. LIST says NICE TRY  (both)     by BlueChip
+    Nine cursor lefts (CHR$ 8) in a REM go back over the line number and the
+    word REM. ENTER (CHR$ 13) then ends the listing of that line early. LIST
+    looks for a line number next, finds 221 from the machine code, and thinks
+    that the program is over.
+
+32. LIST draws a picture  (demo)     by BlueChip
+    A REM can hold AT, colours, FLASH and block graphics, and LIST obeys them
+    all. The main program's line 1 is a page of teletext. Commas (CHR$ 6) are
+    the cheapest way to clear the screen: 16 squares to a byte.
+    Cost: no 13 or 14, not even as a row or a column. LIST acts on those.
+
+33. LIST PI  (demo)     by BlueChip
+    The way past it. PI is one byte with no hidden number, and starts the list
+    from line 3. So K shows the program, and LIST shows the teletext.
+
+34. Line 0  (both)
+    BASIC will not edit or delete a line 0, and they still run in order. All
+    of them can be 0 if nothing has to GO TO them.
+
+
+MACHINE CODE
+
+35. Code that finds itself  (demo)
+    USR leaves the address it called in BC. Adding a fixed distance to that
+    gives the address of anything else in the block.
+
+36. A jump table of JRs  (demo)     by BlueChip
+    JR says how far to jump, not where to. So the table, and the whole
+    block, work at any address.
+    Cost: JR reaches only about 127 bytes, so the table sits in the middle
+    of the block, with routines on both sides.
+
+37. Ink becomes paper  (demo)     by BlueChip
+    A still view of the ink could be made by filling the pixels with 255,
+    but the pixels are not saved. Swapping ink and paper in every attribute
+    looks the same, and the 768 bytes hold what you see.
+    Doing it twice puts everything back.
+
+
+TAPE TIMING
+
+38. Short pilot tones  (.tzx)     by BlueChip
+    The ROM saves far more pilot tone than its loader needs: 5 seconds before
+    a header and 2 before data, when about 1.3 will do. With 1.6 seconds and
+    almost no gaps, the fast tape loads in 10 seconds instead of 16.
+    Cost: a .tap file cannot describe it, only a .tzx.
+
+
+39. A tidy message on a picture  (slideshow)
+    INPUT L TO LOAD NEXT goes over the top row. BASIC PEEKs the squares into
+    an array first, then POKEs them back when a key is pressed. That restores
+    any bits hidden in them too, and the hidden text is printed again.
+    Cost: about a quarter of a second each way.
+
+
+SOUND
+
+40. Slowness as a rest  (both)
+    A BBC Model B is silent for about 16 ms between its two start-up beeps.
+    The Spectrum takes about 15 ms to work out its second BEEP, so no PAUSE
+    is needed.
+
+41. VAL in the first BEEP, but not the second  (fast)
+        BEEP VAL ".256",VAL "-13.2": BEEP .283,12
+    VAL saves three bytes a number, but it is slow. The first BEEP's numbers
+    are worked out before there is any sound, so nobody hears the delay. The
+    second BEEP's are worked out during the silence between the two. There,
+    VAL would stretch the gap from 15 ms to 46 ms.
+
+42. If it's square, fly through it.
+    Sometimes you just have to make a Spectacle of yourself!

@@ -8,8 +8,8 @@ The fun was playing with a bunch of old tricks to speed-run a loading screen.
 With that said: "Share and enjoy"...
 
 ==============================================================================
-zxattr 0.6.02 - README
-======================
+zxattr v0.6 - README
+====================
 
 Draw ZX Spectrum pictures using the attributes: 32 x 24 squares, two layers
 (paper and ink), and FLASH swapping between them. Then PRINT on top of them.
@@ -263,4 +263,4 @@ WHAT IS IN THE ZIP
   demo              Reelmouth and Chris, by Claude
 
   The shapes of the letters in zxattr are the Spectrum's own, from its ROM,
-  which is copyright Amstrad plc.
+  which is (C) Amstrad, now part of Sky.

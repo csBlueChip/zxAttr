@@ -1,5 +1,5 @@
-zxattr 0.5.16 - LOADER
-======================
+zxattr v0.5 - LOADER
+====================
 
 How the two tapes work. Both are for a 48K Spectrum with the UK Sinclair ROM.
 The listings are loader.boot.bas, loader.input.bas and loader.fast.bas. They
@@ -294,7 +294,7 @@ THE INPUT TAPE
   Lines 100-130   Decode all the routines, wipe the name, load the picture
                   and set its border.
   Lines 200-210   Beeps.
-  Lines 300-330   Change ERR SP.
+  Lines 300-340   Change where errors go.
   Lines 400-499   Key loop.
   Lines 500-550   Views.
   Lines 600-680   Save.
@@ -307,7 +307,7 @@ THE INPUT TAPE
                   listing short enough for K.
 
 
-THE ROUTINES (309 bytes, from 60000 to 60308)
+THE ROUTINES (316 bytes, from 60000 to 60315)
 
   Call   Addr   Routine      Bytes   What it does
   a      60000  load            13   load 768 headerless bytes to the screen
@@ -325,6 +325,7 @@ THE ROUTINES (309 bytes, from 60000 to 60308)
   t+14   60250  raw             28   load the next block that has no header
   a+278  60278  savecode        14   save the 768 bytes with a header
   h      60292  tape header     17   the header savecode uses
+  -      60309  errors           7   where BREAK goes: see BREAK AND ERR SP
 
   In the listing a, t and h hold the addresses, and it calls USR a,
   USR (t+2) and so on. Every jump inside the block is relative, so the block
@@ -426,15 +427,23 @@ BREAK AND ERR SP
 
   BASIC checks BREAK after every statement and cannot be told not to. But
   23613 (ERR SP) says where on the stack to find the address to go to after
-  an error. Lowering it by 2 finds the address of the ROM's own "next
-  statement" routine instead, so an error, BREAK included, just carries on.
+  an error. So line 335 changes the address that is there. An error, BREAK
+  included, now goes to these seven bytes, at errors:
+
+      LD SP,(23613)     put the stack back where it was
+      JP 7037           the ROM's own "next statement" routine
 
     - It hides every error, so it is only done once the picture has loaded.
       Until then, any error is a reset: see PROTECTION.
-    - GO SUB and CLEAR put ERR SP back, so neither is used after it.
-    - Line 330 works the address out from RAMTOP (23730), because the first
-      program has changed ERR SP.
-    - K adds the 2 back before listing, so BREAK works again.
+    - Line 330 works out where the address goes from RAMTOP (23730), because
+      the first program has changed ERR SP.
+    - K puts the ROM's address back before listing, so BREAK works again.
+
+  Before 0.5.17 the program lowered ERR SP by 2 instead. That finds the address
+  of "next statement" left over from an earlier CALL. It is shorter, but the
+  address is below the stack. An interrupt arriving in the few microseconds
+  between an error and its being used would write over it, and the Spectrum
+  froze.
 
   The program then looks for BREAK itself: Caps Shift is bit 0 of
   IN 65278, and SPACE is bit 0 of IN 32766. Zero means pressed.
