@@ -19,6 +19,8 @@ RUNNING IT
 
   Needs Python 3.8 or later on Windows, from python.org. Nothing else.
 
+  Double-click zxattr.pyw to run it without a DOS window. Or from a prompt:
+
       python zxattr.py
 
   Tested on Linux and Windows.
@@ -412,6 +414,7 @@ A TRICK WE LEFT OUT: THE HIDDEN NUMBER
 WHAT IS IN THIS FOLDER
 
   zxattr.py               the program
+  zxattr.pyw              runs zxattr.py without a DOS window
   loader.boot.bas         a demo's first program, as text
   loader.demo.bas         the demo program, as text
   loader.slideshow.bas    the same with loading, for a slideshow

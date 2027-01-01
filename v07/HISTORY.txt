@@ -1,6 +1,15 @@
 zxattr - HISTORY
 ================
 
+0.7.13   1 January 2027
+
+    - Resizing the window is much quicker, and so is flashing. Each picture is
+      now one image instead of up to 2,304 pieces. It looks exactly the same.
+    - The pictures keep up while you drag the window's edge. The buttons and
+      text change size when you stop.
+    - zxattr.pyw runs it without a DOS window.
+
+
 0.7.12   1 January 2027
 
     - Text with OVER can be printed again without rubbing itself out, so the

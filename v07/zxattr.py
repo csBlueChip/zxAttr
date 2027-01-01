@@ -19,7 +19,7 @@ import tkinter as tk
 import zlib
 from tkinter import filedialog, font, messagebox, ttk
 
-VERSION = "0.7.12"
+VERSION = "0.7.13"
 COLS, ROWS = 32, 24
 SIZE = COLS * ROWS
 FLASH, BRIGHT = 0x80, 0x40
@@ -1686,6 +1686,7 @@ TOOLS = (("Pencil", "n", "pencil"), ("Select", "s", "select"),
          ("Fill", "f", "fill"), ("Replace", "x", "replace"),
          ("Text", "t", "text"))
 BG, FG, GRID = "#26262b", "#e8e8ea", "#3a3a40"
+RGB = {colour: bytes(int(colour[i:i + 2], 16) for i in (1, 3, 5)) for colour in (*HEX, GRID)}
 BUTTON, BLUE, GREEN, ACCENT = "#3a3a42", "#2f6fd0", "#238a43", "#ff9d2e"
 WARN, DARK, GREY = "#ff5a4d", "#18181b", "#9a9aa2"
 LOST = "Some text will be lost"
@@ -1759,13 +1760,19 @@ ICONS = {
 }
 
 
-def inside(shape, x, y):
-    """Is a point inside a polygon? Counts the edges to one side of it."""
-    hit = False
-    for (x0, y0), (x1, y1) in zip(shape, shape[1:] + shape[:1]):
-        if (y0 > y) != (y1 > y) and x < (x1 - x0) * (y - y0) / (y1 - y0) + x0:
-            hit = not hit
-    return hit
+def crossings(shape, y):
+    """Where a level line crosses the edges of a polygon, left to right. It is inside between
+    the first and second, the third and fourth, and so on."""
+    return sorted((x1 - x0) * (y - y0) / (y1 - y0) + x0
+                  for (x0, y0), (x1, y1) in zip(shape, shape[1:] + shape[:1]) if (y0 > y) != (y1 > y))
+
+
+def first_past(x, step):
+    """The first dot with its middle at x or past it. Dividing can be out by a hair."""
+    dot = max(0, int(x / step) - 1)
+    while (dot + 0.5) * step < x:
+        dot += 1
+    return dot
 
 
 @functools.lru_cache(maxsize=None)
@@ -1774,11 +1781,12 @@ def icon_dots(name, size, fine=4):
     n, step = size * fine, 24 / (size * fine)
     spots = [bytearray(n) for _ in range(n)]
     for sign, shape in ICONS[name]:
-        xs, ys = zip(*shape)
+        ys, filled = [y for _, y in shape], bytes([sign == "+"])
         for j in range(max(0, int(min(ys) / step)), min(n, int(max(ys) / step) + 1)):
-            for i in range(max(0, int(min(xs) / step)), min(n, int(max(xs) / step) + 1)):
-                if inside(shape, (i + 0.5) * step, (j + 0.5) * step):
-                    spots[j][i] = sign == "+"
+            cuts = crossings(shape, (j + 0.5) * step)
+            for start, end in zip(cuts[::2], cuts[1::2]):        # dots from start, up to end
+                a, b = first_past(start, step), first_past(end, step)
+                spots[j][a:b] = filled * (b - a)
     return [bytes(255 * sum(sum(r[x * fine:(x + 1) * fine]) for r in spots[y * fine:(y + 1) * fine])
                   // fine ** 2 for x in range(size)) for y in range(size)]
 
@@ -1865,16 +1873,60 @@ def shares(size):
             for x in range(size)]
 
 
-def glyph_ppm(code, size, fore, back):
-    """A character at any size, with the edges smoothed when it isn't a multiple of 8."""
-    lines = [[sum(share for n, share in enumerate(part) if row >> 7 - n & 1)
-              for part in shares(size)] for row in glyph(code)]
-    out = bytearray()
+@functools.lru_cache(maxsize=None)
+def shaded(bits, size):
+    """One row of a character at any width: how much of each pixel is lit."""
+    return [sum(share for n, share in enumerate(part) if bits >> 7 - n & 1) for part in shares(size)]
+
+
+@functools.lru_cache(maxsize=256)
+def coverage(code, size):
+    """A character at any size: how much of each pixel is lit, row by row."""
+    shape, rows, done = glyph(code), [], {}
     for part in shares(size):
-        for x in range(size):
-            lit = min(1, sum(share * line[x] for share, line in zip(part, lines) if share))
-            out += bytes(round(b + (f - b) * lit) for f, b in zip(fore, back))
-    return b"P6 %d %d 255\n" % (size, size) + bytes(out)
+        mix = tuple((share, bits) for share, bits in zip(part, shape) if share)
+        if mix not in done:
+            lines = [(share, shaded(bits, size)) for share, bits in mix]
+            done[mix] = [min(1, sum(share * line[x] for share, line in lines)) for x in range(size)]
+        rows.append(done[mix])
+    return rows
+
+
+def glyph_rows(code, size, fore, back):
+    """A character in colour, as rows of RGB, with the edges smoothed when it isn't a multiple
+    of 8 pixels."""
+    tones, out, last = {}, [], None
+    for row in coverage(code, size):
+        if row is not last:
+            for lit in row:
+                if lit not in tones:
+                    tones[lit] = bytes(round(b + (f - b) * lit) for f, b in zip(fore, back))
+            last, line = row, b"".join([tones[lit] for lit in row])
+        out.append(line)
+    return out
+
+
+def glyph_ppm(code, size, fore, back):
+    return b"P6 %d %d 255\n" % (size, size) + b"".join(glyph_rows(code, size, fore, back))
+
+
+def tile(look, size):
+    """A square of the picture as rows of RGB. look is from Screen.draw: its colour, the colour
+    of the grid on its top and left, the dot from the other layer, and its text."""
+    main, edge, dot, letter = (RGB.get(part, part) for part in look)
+    inset = main != edge
+    if letter:
+        inside = glyph_rows(*letter)
+    else:
+        wide = size - inset
+        plain = main * wide
+        inside = [plain] * wide
+        if dot:
+            gap = round(size * 0.35)
+            first, count = gap - inset, size - 2 * gap + 1
+            line = main * first + dot * count + main * (wide - first - count)
+            inside[first:first + count] = [line] * count
+    return [edge * size] + [edge + line for line in inside] if inset else inside
 
 
 def speccy(root, words, across, down, back=BG):
@@ -1891,7 +1943,7 @@ def speccy(root, words, across, down, back=BG):
 
 
 class Glyphs:
-    """Characters as Tk images, kept for as long as they are the size in use."""
+    """Characters as Tk images."""
 
     def __init__(self, root):
         self.root, self.images = root, {}
@@ -1901,9 +1953,6 @@ class Glyphs:
         if key not in self.images:
             self.images[key] = tk.PhotoImage(master=self.root, data=glyph_ppm(*key))
         return self.images[key]
-
-    def keep(self, sizes):
-        self.images = {key: image for key, image in self.images.items() if key[1] in sizes}
 
 
 def alt_down(event):
@@ -3041,10 +3090,8 @@ class Screen:
         self.cell = self.left = self.top = 0
         self.drawn, self.looks = None, {}
         c = self.canvas = tk.Canvas(parent, highlightthickness=0, cursor="crosshair", bg="black")
-        self.cells = [c.create_rectangle(0, 0, 1, 1, width=int(grid)) for _ in range(SIZE)]
-        self.dots = [c.create_rectangle(0, 0, 1, 1, width=0) for _ in range(SIZE)]
-        self.letters = {}                            # images of text, by square
-        self.above = c.create_line(0, 0, 0, 0, state="hidden")       # they go under this
+        self.shown = c.create_image(0, 0, anchor="nw")       # every square, as one image
+        self.image = None
         self.cross_at = None
         self.cross = [c.create_line(0, 0, 0, 0, state="hidden", capstyle="projecting")
                       for _ in range(2 * (COLS + ROWS) if grid else 0)]
@@ -3095,18 +3142,13 @@ class Screen:
         if (cell, left, top) == (self.cell, self.left, self.top):
             return
         self.cell, self.left, self.top = cell, left, top
-        gap = round(cell * 0.35)
-        for i in range(SIZE):
-            x, y = left + i % COLS * cell, top + i // COLS * cell
-            self.canvas.coords(self.cells[i], x, y, x + cell, y + cell)
-            self.canvas.coords(self.dots[i], x + gap, y + gap,
-                               x + cell - gap + 1, y + cell - gap + 1)
+        self.canvas.coords(self.shown, left, top)
         ends = [(x, 0, x, ROWS) for x in range(COLS + 1)] + [(0, y, COLS, y) for y in range(ROWS + 1)]
         for item, (x0, y0, x1, y1) in zip(self.lines, ends):
             self.canvas.coords(item, left + min(x0 * cell, w - 1), top + min(y0 * cell, h - 1),
                                left + x1 * cell, top + y1 * cell)
         self.looks.clear()
-        self.drawn = None
+        self.drawn = self.image = None
         self.show_cross(None)
 
     def draw(self, attrs, text, phase):
@@ -3120,20 +3162,53 @@ class Screen:
         if wanted == self.drawn:
             return
         self.drawn = wanted
-        other = "ink" if layer == "paper" else "paper"
-        for i, attr in enumerate(attrs):
-            main = HEX[layer_colour(attr, layer)]
-            edge = GRID if self.grid and not flashing else main
-            dot = HEX[layer_colour(attr, other)] if ghost else ""
-            if dot == main or text[i]:
-                dot = ""
-            letter = self.letter(attr, text[i], layer, other, edge != main) if text[i] else None
-            look = (main, edge, dot, letter)
+        other, changed, seen = "ink" if layer == "paper" else "paper", [], {}
+        for i, (attr, code) in enumerate(zip(attrs, text)):
+            look = seen.get((attr, code))
+            if look is None:
+                main = HEX[layer_colour(attr, layer)]
+                edge = GRID if self.grid and not flashing else main
+                dot = HEX[layer_colour(attr, other)] if ghost else ""
+                if dot == main or code:
+                    dot = ""
+                letter = self.letter(attr, code, layer, other, edge != main) if code else None
+                look = seen[attr, code] = main, edge, dot, letter
             if self.looks.get(i) != look:
                 self.looks[i] = look
-                self.canvas.itemconfig(self.cells[i], fill=main, outline=edge)
-                self.canvas.itemconfig(self.dots[i], fill=dot)
-                self.draw_letter(i, letter, edge != main)
+                changed.append(i)
+        if changed:
+            self.render(changed)
+
+    def render(self, changed):
+        """Bring the image up to date: only a box round the squares that have changed."""
+        size, tiles = self.cell, self.app.tiles
+        across, down = [i % COLS for i in changed], [i // COLS for i in changed]
+        x0, x1, y0, y1 = (0, COLS - 1, 0, ROWS - 1) if not self.image else (
+            min(across), max(across), min(down), max(down))
+        last_x, last_y = self.grid and x1 == COLS - 1, self.grid and y1 == ROWS - 1      # the grid's
+        rows = []
+        for y in range(y0, y1 + 1):
+            squares = []
+            for x in range(x0, x1 + 1):
+                key = self.looks[y * COLS + x], size
+                square = tiles.get(key)
+                if square is None:
+                    square = tiles[key] = tile(*key)
+                squares.append(square)
+            edges = [RGB[self.looks[y * COLS + x][1]] for x in range(x0, x1 + 1)]
+            if last_x:
+                squares.append([edges[-1]] * size)
+            rows += map(b"".join, zip(*squares))
+        if last_y:
+            rows.append(b"".join(edge * size for edge in edges) + edges[-1] * last_x)
+        data = b"P6 %d %d 255\n" % (len(rows[0]) // 3, len(rows)) + b"".join(rows)
+        if self.image:
+            self.canvas.tk.call(self.image, "put", data, "-format", "ppm", "-to", x0 * size, y0 * size)
+        else:
+            self.image = tk.PhotoImage(master=self.canvas, data=data)
+            self.canvas.itemconfig(self.shown, image=self.image)
+        if len(tiles) > 4000:
+            tiles.clear()
 
     def letter(self, attr, code, layer, other, inset):
         """What Glyphs needs for a square's character, or None if it can't be seen."""
@@ -3144,19 +3219,6 @@ class Screen:
             fore = (112, 112, 120) if sum(back) < 300 else (150, 150, 158)
             code = SPACE_MARK if code == 32 else code
         return code, max(1, self.cell - inset), fore, back
-
-    def draw_letter(self, i, letter, inset):
-        item = self.letters.get(i)
-        if not letter:
-            if item:
-                self.canvas.itemconfig(item, state="hidden", image="")
-            return
-        if not item:
-            item = self.letters[i] = self.canvas.create_image(0, 0, anchor="nw")
-            self.canvas.tag_lower(item, self.above)
-        self.canvas.coords(item, self.left + i % COLS * self.cell + inset,
-                           self.top + i // COLS * self.cell + inset)
-        self.canvas.itemconfig(item, image=self.app.glyphs.get(*letter), state="normal")
 
     def draw_outline(self, cells):
         """Dashed line round some cells, or none."""
@@ -3225,7 +3287,8 @@ class App:
         self.colours = {1: 7, 3: 0}  # mouse button: palette index, 8-15 are BRIGHT
         self.keep = tk.BooleanVar(value=False)       # leave each cell's own BRIGHT alone
         self.caret, self.margin = None, 0            # where typing goes, and ENTER's column
-        self.glyphs, self.palette_glyphs, self.palette = Glyphs(root), Glyphs(root), None
+        self.palette_glyphs, self.palette = Glyphs(root), None
+        self.tiles = {}              # squares already drawn: see Screen.render()
         self.tool = tk.StringVar(value="Pencil")
         self.status, self.title = tk.StringVar(), tk.StringVar()     # title: the name box
         self.renaming = None         # how things were before the name box was used
@@ -3238,6 +3301,7 @@ class App:
         self.icons.resize(15)
         self.labels, self.top_labels = LabelSet(root), LabelSet(root)
         self.fullscreen, self.resize_job = False, None
+        self.stale = False           # did a resize draw the pictures and nothing else?
         root.configure(bg=BG)
         root.protocol("WM_DELETE_WINDOW", self.quit)
         self.build_screens()
@@ -3443,7 +3507,7 @@ class App:
                  font=self.font).pack(side="left")
         self.area = tk.Frame(self.side, bg=BG)       # arrange() positions what's in here
         self.area.pack(fill="both", expand=True)
-        self.area.bind("<Configure>", lambda e: self.arrange(e.width, e.height))
+        self.area.bind("<Configure>", self.area_changed)
         self.edges = [tk.Frame(self.area) for _ in range(3)]         # behind the clipboards
         self.main = Screen(self.area, self, grid=True)
         self.clips = [Screen(self.area, self, grid=False) for _ in range(3)]
@@ -3589,13 +3653,23 @@ class App:
 
     def on_resize(self, event):
         if event.widget is self.root:
-            if self.resize_job:
-                self.root.after_cancel(self.resize_job)
-            self.resize_job = self.root.after(40, self.resized)
+            self.resize_soon()
+
+    def area_changed(self, event):
+        """While the window is being dragged, only the pictures keep up with it. Everything else
+        waits until it stops, as changing fonts and icons is slow."""
+        self.arrange(event.width, event.height, moving=bool(self.main.cell))
+        self.resize_soon()
+
+    def resize_soon(self):
+        if self.resize_job:
+            self.root.after_cancel(self.resize_job)
+        self.resize_job = self.root.after(40, self.resized)
 
     def resized(self):
         self.resize_job = None
         self.scale_panel(self.root.winfo_width(), self.root.winfo_height())
+        self.arrange(self.area.winfo_width(), self.area.winfo_height())
 
     @staticmethod
     def clip_sizes(cell):
@@ -3608,7 +3682,7 @@ class App:
     def picture_only(self):
         return self.fullscreen and self.viewing
 
-    def arrange(self, w, h):
+    def arrange(self, w, h, moving=False):
         """Whole-pixel square cells, with at least one cell of border round the picture."""
         hide = self.picture_only()
         c = max(4, min(w // (COLS + 2), h // (ROWS + 2)))
@@ -3621,7 +3695,7 @@ class App:
             column = 0
         self.main.place(0, 0, w - column, h, c)
         self.border_area = w - column, h
-        if not hide:
+        if not hide and not moving:
             self.small_icons.resize(round(button * 0.72))
             self.clip_font.config(size=-max(7, min(-self.font.cget("size"), round(small * 1.8))))
         line = self.clip_font.metrics("linespace") + 6
@@ -3645,9 +3719,12 @@ class App:
                 else:
                     b.place(x=x + COLS * small + pad, y=y + i * button,
                             width=button, height=button - 1)
-        if self.main.drawn is None:                  # the squares have changed size
+        if moving and self.main.drawn is None:       # the squares have changed size
+            self.draw_screens()
+            self.stale = True
+        elif self.main.drawn is None or self.stale and not moving:
             self.refresh()
-            self.glyphs.keep({c, c - 1, small})
+            self.tiles = {key: made for key, made in self.tiles.items() if key[1] in (c, small)}
         self.place_strips()
         if not hide:                                 # over the tools and the main screen
             self.place_top(self.panel.winfo_reqwidth() + self.border_area[0] - 12)
@@ -3698,14 +3775,18 @@ class App:
     def viewing(self):
         return self.main.shows.get() == "flash"
 
-    def refresh(self):
-        if not self.viewing:
-            self.main.shows.set(self.layer.get())
+    def draw_screens(self):
         for screen in (self.main, *self.clips):
             screen.draw(*self.with_floating(screen), self.phase)
         self.main.canvas.config(bg=HEX[self.border])
         self.main.show_cross(self.main.cross_at)
         self.draw_outlines()
+
+    def refresh(self):
+        self.stale = False
+        if not self.viewing:
+            self.main.shows.set(self.layer.get())
+        self.draw_screens()
         for index, b in self.colour_boxes.items():
             # with Keep on, brightness is ignored, so a button marks both of its boxes
             marks = "|".join(m for m, n in (("L", 1), ("R", 3)) if self.colours[n] == index
