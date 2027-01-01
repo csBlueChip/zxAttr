@@ -15,21 +15,21 @@ Just run: zxattr.py
 ```
 This was an evening of fun over xmas
 
-The idea was to get a loading screen in as fast as possible.<br/>
+The idea was to get a loading screen in as fast as possible.
 ...I hit ~10 seconds for a full screen
 
 Matthew Smith did better, but 
 * he didn't use the whole screen
 * he missed a couple of tricks, so it can be beaten!
   
-The python tool is a GUI based ATTIB(ute) paint package<br/>
+The python tool is a GUI based ATTIB(ute) paint package
 It was an evening with an LLM - don't get too excited
 
 It will output TAP or TZX files (as you prefer)
 * TAP is for "normal" loaders
-* TGZ allows you do do other Tape oriented tricks
+* TZX allows you do do other Tape oriented tricks
 	
-One speed trick is to make the initial leader shorter<br/>
+One speed trick is to make the initial leader shorter
 ...which you cannot do with a TAP
 
 I ended up with 2 versions:
