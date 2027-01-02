@@ -1,6 +1,13 @@
 zxattr - HISTORY
 ================
 
+0.7.19   2 January 2027
+
+    - Bug fix: on Windows the window couldn't be made narrower than about 1300
+      pixels, and the text on the left wasn't always the best size. The RUN
+      FLASH button was measured before it had its picture.
+
+
 0.7.18   2 January 2027
 
     - PEEK marks what prints on the squares you have selected. With the Select

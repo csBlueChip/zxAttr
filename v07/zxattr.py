@@ -18,7 +18,7 @@ import tkinter as tk
 import zlib
 from tkinter import filedialog, font, messagebox, ttk
 
-VERSION = "0.7.18"
+VERSION = "0.7.19"
 COLS, ROWS = 32, 24
 SIZE = COLS * ROWS
 FLASH, BRIGHT = 0x80, 0x40
@@ -3718,7 +3718,9 @@ class App:
             self.border_boxes.append(b)
         row = tk.Frame(panel, bg=BG)
         row.pack(fill="x", pady=(14, 0))
-        self.view_button = tk.Button(row, command=self.toggle_view, takefocus=0, bg=BLUE, bd=0)
+        # with no picture, its width would be in letters when fit_window() measures it
+        self.view_button = tk.Button(row, command=self.toggle_view, takefocus=0, bg=BLUE, bd=0,
+                                     image=self.labels.get("RUN FLASH", "flash"))
         self.view_button.pack(side="left", fill="x", expand=True)
         self.explain(self.view_button, "See it flash, as it will on a Spectrum (V)")
         tick("Ghost", self.main.flash_ghost, "Show Hidden while it flashes too (H)", "ghost", row).pack(
