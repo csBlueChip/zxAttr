@@ -1,7 +1,7 @@
 zxattr - HISTORY
 ================
 
-0.8.00   1 January 2027
+0.8.13   2 January 2027
 
     - Written again in C++ with Qt, to run faster. There is no DOS window.
       It looks and works like 0.7.13, and makes the same files.

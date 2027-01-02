@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-inline const char *const VERSION = "0.8.00";
+inline const char *const VERSION = "0.8.13";
 constexpr int COLS = 32, ROWS = 24, SIZE = COLS * ROWS;
 constexpr int FLASH = 0x80, BRIGHT = 0x40;
 constexpr double FLASH_SECONDS = 16 / 50.0;     // the ULA swaps every 16 frames at 50Hz

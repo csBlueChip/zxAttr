@@ -23,6 +23,7 @@ Mouse, on the picture
   Replace tool, right drag     L colour becomes R colour
   Rectangle, Circle            drag out a box. Hold Shift to fill it, at any
                                time before you let go
+  ... and Line                 what you drew is selected when you let go
   Fill tool                    fill a patch of one colour. If there is a
                                selection, click in it to fill all of it
   Eraser tool, drag            both layers to the border colour, and no text.
@@ -38,20 +39,25 @@ Mouse, on the picture
                                that is already selected takes away instead
 
 Mouse, elsewhere
+  Point at a button            what it does, in yellow in the bottom line
+  Rest on a tool               what Ctrl, Shift and so on do with it
   Name box                     the picture's name. Enter or Esc when done
-  <-> under a clipboard        swap it with the main picture
   Left / right-click a colour  set the L / R colour and its brightness
   Left-click a border colour   set the border
   CLS                          empty the picture, after asking
   Drag on a clipboard          select, whichever tool is active. Ctrl and
                                Shift work there too
-  Clipboard buttons            pen nib    ink
+  Clipboard buttons, left      left       copy it to the main picture
+                               both ways  swap it with the main picture
+                               right      copy the main picture to it
+                               X          empty it
+  Clipboard buttons, right     pen nib    ink
                                page       paper
                                ghost      dots of the other layer
                                T          text on/off
                                #          grid on/off
                                lightning  flash
-                               disk       save (.bin)
+                               disk       save (.bin). Red: not saved yet
                                folder     load (.bin, .tap, .tzx)
 
 Moving a selection, or something being pasted
@@ -78,9 +84,14 @@ Drawing keys
 
 Typing, once the Text tool has a caret
   Letters, numbers and so on   type there. The drawing keys are off
+  Alt + any of those           OVER 1: print over what is there. Alt + click
+                               does the same in the Text window
   Arrow keys                   move the caret
+  Home / End                   first / last column
+  PgUp / PgDn                  top / bottom row
   Enter                        next row, under where you clicked
-  Backspace / Del              remove the last character / this one
+  Backspace / Del              clear the square before / this square. Ctrl + Z
+                               takes off just the last character
   Esc                          stop typing, so that the drawing keys work
 
 Editing and files
@@ -91,10 +102,13 @@ Editing and files
   Ctrl + V                     paste
   Del                          clear the selection to the border colour
   W                            swap ink and paper in the selection
+  Ctrl + D                     copy the selection's colours to the other
+                               layer, and show it
   PgUp                         move the selected paper up to the ink
   PgDn                         move the selected ink down to the paper
   Ctrl + Z / Y                 undo / redo
-  Ctrl + N / O / S             new / open / save
+  Ctrl + N / O / S             new / open / save. If you have changed the
+                               picture's name, save asks for a file
   Ctrl + Shift + S             save as
   Ctrl + E                     export
 
@@ -118,11 +132,16 @@ THE EXPORT WINDOW
 
   Double-click a name          change it. Enter keeps it, Esc does not
   Enter                        create the files
+  Buttons by the picture       ink, paper, both flashing, ghost, text
   Esc                          cancel
 
 THE PEEK WINDOW
 
-  Click, or arrow keys         mark the same place in the other box
+  Click, or arrow keys         mark the same place in the other box. With the
+                               Text tool, the caret goes where it prints.
+                               With the Select tool, those squares are
+                               selected. The caret, or a selection, marks it
+                               here
   Ctrl + A / C                 select everything / copy
   Esc                          close
 

@@ -1,0 +1,281 @@
+zxattr v0.7 - STEG
+==================
+
+What zxattr hides in a picture, bit by bit. PEEK shows it for the picture you
+are working on.
+
+
+WHERE IT GOES
+
+  A picture is 768 attribute bytes:
+
+      bit   7      6       5 4 3    2 1 0
+            FLASH  BRIGHT  PAPER    INK
+
+  If a square's ink and paper are the same colour, nobody can see whether it
+  flashes. So each of these "solid" squares has one spare bit: FLASH.
+
+      FLASH off    1
+      FLASH on     0
+
+  Start at the top left and read across, then down. Skip every square that
+  isn't solid: FLASH is always on there, and it means nothing. In every field
+  the highest bit comes first. Solid squares that are left over have FLASH on.
+
+
+THE LAYOUT
+
+      Bits     What            Notes
+      -------  --------------  ------------------------------------------------
+      2        flag            1 0
+      3        border          0 to 7
+      8        text length     in bytes: T
+      8 x T    text            a string to PRINT
+      4        name length     in letters, 0 to 15: N
+      7 x N    name            ASCII, without the .bin
+      13       version         a.b.cc is 2 bits, 4 bits and 7 bits
+
+  Only the first two fields are always there. They take 5 squares, so a picture
+  with fewer than 5 solid squares can't be saved.
+
+  If there is no text, and neither the name nor the version goes in, it stops
+  after the border. The squares after it are all 0, which is a text length of
+  0 to whatever reads it.
+
+
+AN EXAMPLE
+
+  AB printed at 3,3, a magenta border, and the name ROSE:
+
+      10                                  the flag
+      011                                 border 3
+      00000101                            5 bytes of text
+      00010110 00000011 00000011          AT 3,3
+      01000001 01000010                   A B
+      0100                                4 letters in the name
+      1010010 1001111 1010011 1000101     R O S E
+      00 0111 0001110                     version 0.7.14
+
+  That is 2 + 3 + 8 + 40 + 4 + 28 + 13 = 98 solid squares.
+
+
+HOW MUCH FITS
+
+  S is the number of solid squares. Divide, and drop the remainder:
+
+      the most text     (S - 13) / 8 bytes
+      slack             the remainder: 0 to 7 squares that can't make a byte
+
+  A picture that is solid all over has 768, so the most is 94 bytes, with a
+  slack of 3. From 5 to 12 squares there is no room for text, and the slack is
+  S - 5.
+
+  A picture with 572 solid squares, 65 bytes of text and no name:
+
+      squares 1 to 2         flag
+      squares 3 to 5         border
+      squares 6 to 13        text length, 65
+      squares 14 to 533      text, 520 bits
+      squares 534 to 537     name length, 0
+      squares 538 to 550     version
+      squares 551 to 572     nothing
+
+      (572 - 13) / 8 = 69 bytes at most, and a slack of 7
+
+
+HOW MANY SQUARES YOU CAN PLOT
+
+  A plotted square is one that isn't solid, so there are 768 - S of them. The
+  more you plot, the less fits. zxattr shows two limits:
+
+      Plotted 196  Available 550 | 595
+
+  The second is the most you can plot and still keep all of the text, if you
+  don't mind losing the name and the version:
+
+      768 - 5 - 8 - 8 x T     with text
+      768 - 5                 without any
+
+  The first is the most you can plot without losing anything that still fits:
+
+      768 - 5 - 8 - 8 x T - E
+
+      E    4 + 7 x N + 13     if the name and the version both fit now
+           4 + 7 x N          if only the name does
+           4 + 13             if only the version does, or there is no name
+
+  If neither of them fits, or there is nothing to keep, it is the same as the
+  second. So it can go up as you plot: once the version has gone, nothing has
+  to be kept for it.
+
+  The example has 20 bytes of text and a name of 4 letters.
+
+
+WHAT IS LEFT OUT
+
+  The text comes first. The name and the version only get what it leaves:
+
+      left = S - 13 - 8 x T
+
+  1. The text. If it takes more than the most, the end is cut off. It keeps as
+     many squares as it can, counting from the top left across and down, and
+     drops all the characters after that. Only the file is cut. The screen
+     isn't.
+
+  2. The name goes in if left is at least 4 + 7 x N. It is all or nothing: a
+     name is never cut short. If it doesn't fit, its length is 0.
+
+  3. The version goes in if it fits after that: if left is at least
+
+         4 + 7 x N + 13     with the name
+         17                 without it
+
+     So a name can keep the version out, but the version can't keep a name
+     out. If the name doesn't fit, the version still gets its chance.
+
+      left           name of 4 letters   version
+      -------------  ------------------  -------
+      45 or more     yes                 yes
+      32 to 44       yes                 no
+      17 to 31       no                  yes
+      16 or less     no                  no
+
+  In zxattr the name's box goes red if the name won't fit, and [+ver] if the
+  version won't. Available shows two numbers: the most text that still leaves
+  room for both, and the most text there is.
+
+  A name has up to 15 letters, and only what a file name can have: no
+  \ / : * ? " < > |, and no space at either end.
+
+
+THE TEXT: WHAT CAN BE IN IT
+
+  It is exactly what you would send to PRINT, starting at 0,0:
+
+      Code        Bytes  What
+      ----------  -----  ------------------------------------------------------
+      6           1      comma: on to column 16, or to the next row
+      8           1      back one square
+      13          1      ENTER
+      21 1        2      OVER 1
+      22 r c      3      AT r,c
+      23 c 0      3      TAB c
+      32          1      a space
+      33 to 127   1      a character. 94, 96 and 127 are the up arrow, pound
+                         and copyright signs
+      128 to 143  1      a block graphic. 128 has no dots, so it looks like a
+                         space
+      165 to 255  1      a keyword
+
+  INK, PAPER, FLASH and BRIGHT are never used. They would change which squares
+  are solid.
+
+
+THE TEXT: HOW IT IS MADE
+
+  Squares with text on them are fixed, and so is what is on them. The only
+  choice is how to get from one to the next. zxattr works along the screen
+  from the top left. For each square it keeps the shortest string that gets
+  there, and at the end it has the shortest there is.
+
+  If two strings are the same length, it takes the one with fewer TABs. Both AT
+  and TAB cost three bytes, so this means AT, unless TAB makes the string
+  shorter or AT can't get there. Up to 0.7.14 it was the other way round.
+
+  Across a gap
+
+    Whatever is shortest. One byte each:
+
+      space, or 128    one square
+      comma            to column 16, or to the start of the next row
+      ENTER            to the start of the next row
+
+    So a gap of one or two squares is filled in. Column 17 is a comma and a
+    space. Anything further is usually an AT.
+
+    ENTER isn't used straight after column 31. The ROM is still at the end of
+    that row, so it would only go to where the next character goes anyway.
+
+    AT can't reach row 23, the bottom one. ENTER, a comma, TAB or just printing
+    on from row 22 can. If nothing is near, it goes AT 22,31, then ENTER or
+    TAB.
+
+  Keywords
+
+    A keyword is one byte, however long it is. It is used wherever its letters
+    are on the screen, if that is shorter. You don't have to have picked it
+    from the Text window: type P R I N T, and it is found.
+
+    The ROM prints spaces with them:
+
+      before   keywords from 197 (OR) on that start with a letter, unless the
+               last thing printed was a space
+      after    keywords from 168 (FN) on that end with a letter or a $
+
+    Those spaces have to land on empty squares. The one after may land on a
+    character. Then it costs one byte more: go back one, and print that
+    character on top.
+
+    "The last thing printed was a space" is also true at the start of the
+    string, and after a comma or TAB. AT, ENTER and block graphics don't change
+    it. That is how TAB can be shorter than AT: a keyword after it has no space
+    in front, so it can start anywhere. 128 is the other way round: it looks
+    like a space, but the ROM doesn't count it as one.
+
+  OVER
+
+    A square can hold several characters, printed over each other. They are
+    always kept in the same order: letters, then other characters, then a block
+    graphic. The same character twice cancels out, and two block graphics make
+    one.
+
+    1. First, all the ordinary text and the first character of each of those
+       squares. If some of them spell a keyword, its letters go first.
+    2. Then one OVER 1.
+    3. Then the other characters, on top.
+
+    The first character replaces what was there, so printing the whole string
+    again gives the same picture.
+
+    If a square has two or more to go on top, there are two ways:
+
+      back one, and print the next       2 bytes for each
+      come back later with another AT    better for a long row of them
+
+    It tries both for each row of such squares, in several mixtures, and keeps
+    the shortest. It doesn't try every mixture there is. This is the only part
+    where a shorter string might exist.
+
+    OVER is never turned off again. The string ends there.
+
+
+READING IT BACK
+
+  A picture is ours if all of this is true:
+
+    - it has at least 5 solid squares, and the first two are 1 0
+    - the text length is no more than the most that fits
+    - the text has only codes from the table above
+
+  INVERSE, 20 and a number, is allowed as well. Version 0.6 used it, and it is
+  ignored now.
+
+  The name is ignored if it isn't one that zxattr would save, and the version
+  if b is 10 or more, cc is 100 or more, or all of it is 0.
+
+  A picture with FLASH on everywhere starts 0 0, and one with no FLASH starts
+  1 1, so neither looks like one of ours.
+
+  A Spectrum reads the border and the text, and stops there. So the name and
+  version cost no time on a tape.
+
+
+OLDER VERSIONS
+
+      0.5.13 to 0.6.01    no flag: the border is in the first three solid
+                          squares. 0.5 had no text. 0.6.00 and 0.6.01 had the
+                          length and the text straight after it
+      0.6.02              the flag
+      0.7.02              the name and the version
+      0.7.11              OVER. Older versions can't read text that uses it.
+                          Before this, a fast tape with no text had no flag

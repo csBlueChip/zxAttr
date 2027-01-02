@@ -1,4 +1,4 @@
-"""zxattr 0.7.06 - draw ZX Spectrum pictures using attributes, and a little text.
+"""zxattr - draw ZX Spectrum pictures using attributes, and a little text.
 
 Run:  python zxattr.py      (Python 3.8+, standard library only)
 
@@ -9,7 +9,6 @@ import functools
 import itertools
 import math
 import operator
-import operator
 import os
 import re
 import struct
@@ -19,7 +18,7 @@ import tkinter as tk
 import zlib
 from tkinter import filedialog, font, messagebox, ttk
 
-VERSION = "0.7.13"
+VERSION = "0.7.18"
 COLS, ROWS = 32, 24
 SIZE = COLS * ROWS
 FLASH, BRIGHT = 0x80, 0x40
@@ -165,11 +164,16 @@ def keyword_table():
     return table
 
 
+def cost(way):
+    return len(way[1]), way[0]
+
+
 LOWEST = (ROWS - 1) * COLS - 1       # the last square that AT can reach
 
 
 def along(text, extras, starts):
-    """Every short way to PRINT some text, as (at, spaced, over, string).
+    """Every short way to PRINT some text, as (at, spaced, over, (TABs, string)). If two are the
+    same length, the one with fewer TABs is better, so AT wins a tie.
 
     Works along the screen, keeping the shortest way to reach each position in each state:
     whether the last thing printed was a space (the ROM then leaves out the space before a
@@ -186,17 +190,17 @@ def along(text, extras, starts):
         if at not in range(SIZE + 1):
             return
         old = ways[at].get(state)
-        if old is None or len(way) < len(old):
+        if old is None or cost(way) < cost(old):
             ways[at][state] = way
 
     for at, spaced, over, way in starts:
         reach(at, (spaced, over), way)
     for at in range(last + 1):
         code, n, column = text[at], following[at], at % COLS
-        for (spaced, over), way in ways[at].items():
-            def step(to, extra, spaced=spaced, over=None):
+        for (spaced, over), (tabs, way) in ways[at].items():
+            def step(to, extra, spaced=spaced, over=None, tab=0):
                 over = to % COLS == 0 if over is None else over
-                reach(to, (int(spaced), int(over)), way + bytes(extra))
+                reach(to, (int(spaced), int(over)), (tabs + tab, way + bytes(extra)))
             if at in extras:
                 more = [b for c in extras[at] for b in (8, c)]
                 step(at + 1, [code] + more, spaced and min([code] + extras[at]) >= 128)
@@ -225,7 +229,7 @@ def along(text, extras, starts):
             for to in (n - 1, n, min(n, LOWEST)):
                 if to > at:
                     if to - at < COLS:
-                        step(to, [23, to % COLS, 0], spaced=1)       # TAB
+                        step(to, [23, to % COLS, 0], spaced=1, tab=1)        # TAB
                     if to <= LOWEST:
                         step(to, [22, to // COLS, to % COLS], over=0)     # AT
     return [(at, *state, way) for at in range(last + 1, SIZE + 1) for state, way in ways[at].items()]
@@ -234,24 +238,25 @@ def along(text, extras, starts):
 def print_passes(passes):
     """PRINT one lot of text after another: [(text, extras)]. All but the first go over what is
     there. The first replaces it, so a tape can print the whole string again."""
-    ways = [(0, 1, 0, b"")]
+    ways = [(0, 1, 0, (0, b""))]
     for n, (text, extras) in enumerate(passes):
         if n == 1:
-            ways = [(*state, way + b"\x15\x01") for *state, way in ways]
+            ways = [(*state, (tabs, way + b"\x15\x01")) for *state, (tabs, way) in ways]
         if n:
             first, starts = next(i for i, c in enumerate(text) if c), []
-            for at, spaced, ended, way in ways:
+            for at, spaced, ended, (tabs, way) in ways:
                 if at <= first:
-                    starts.append((at, spaced, ended, way))
+                    starts.append((at, spaced, ended, (tabs, way)))
                 elif at - first <= 3 and (at - 1) // COLS == first // COLS:
-                    starts.append((first, spaced, 0, way + b"\x08" * (at - first)))
+                    starts.append((first, spaced, 0, (tabs, way + b"\x08" * (at - first))))
                 for to in (first - 1, first):
                     to = min(to, LOWEST)
                     if to >= 0:
-                        starts.append((to, spaced, 0, way + bytes([22, to // COLS, to % COLS])))
+                        starts.append((to, spaced, 0, (
+                            tabs, way + bytes([22, to // COLS, to % COLS]))))
             ways = starts
         ways = along(text, extras, ways)
-    return min((way for *_, way in ways), key=len)
+    return min((way for *_, way in ways), key=cost)[1]
 
 
 def keyword_first(stacks):
@@ -323,27 +328,36 @@ def pack(text):
     return string
 
 
-def unpack(data):
-    """The text that a PRINT string makes, or None if it holds something we never use."""
-    text, at, over, spaced, both = [0] * SIZE, 0, False, True, 0
-    data = iter(data)
+def unpack(data, makers=None):
+    """The text that a PRINT string makes, or None if it holds something we never use. makers can
+    be a list of SIZE empty lists: each gets where in the string the bytes that print on that
+    square are."""
+    text, at, over, spaced, both, total = [0] * SIZE, 0, False, True, 0, len(data)
+    data, start = iter(data), 0
+
+    def made(printed=True):
+        if makers is not None:
+            makers[at] = makers[at] * both + [start] * printed
 
     def put(words, space=32):
         nonlocal at, over, spaced
         for c in words:
             if c != " ":
                 text[at] = printed_over(text[at] * both, ord(c))
+                made()
             elif not both or not text[at]:
                 text[at] = space
+                made(b not in (6, 23))       # the comma and TAB skip squares
             at, spaced = at + 1, c == " "
             over = at % COLS == 0
     try:
         for b in data:
-            column = at % COLS
+            start, column = total - operator.length_hint(data) - 1, at % COLS
             if 32 <= b < 128:
                 put(chr(b), 0)
             elif 128 <= b < 144:
                 text[at] = printed_over(text[at] * both, b)
+                made()
                 at += 1
                 over = at % COLS == 0
             elif b >= 165:
@@ -447,6 +461,17 @@ def signs(attrs, used, name):
     left = len(solid_squares(attrs)) - SPARE - 8 - 8 * used
     named = left >= 4 + 7 * len(name)
     return named, left >= 4 + 7 * len(name) * named + 13
+
+
+def plots(attrs, used, name):
+    """How many squares are plotted, which is to say not solid, and two limits: the most there
+    can be without losing whatever still fits after the text, and the most if neither the name
+    nor the version matters."""
+    named, signed = signs(attrs, used, name)
+    tail = 4 + 7 * len(name) * named + 13 * signed if signed or named and name else 0
+    spare = SIZE - SPARE - 8 - 8 * used
+    most = max(0, spare if used else SIZE - SPARE)       # with no text, the length can go too
+    return SIZE - len(solid_squares(attrs)), max(0, spare - tail) if tail else most, most
 
 
 def badge(version):
@@ -1685,10 +1710,22 @@ TOOLS = (("Pencil", "n", "pencil"), ("Select", "s", "select"),
          ("Rectangle", "r", "rectangle"), ("Circle", "c", "circle"),
          ("Fill", "f", "fill"), ("Replace", "x", "replace"),
          ("Text", "t", "text"))
+BRIGHTER = "Ctrl", "the other brightness"
+TOOL_KEYS = {                        # what each tool is for, and what the keys do with it
+    "Pencil": ("Draw Freehand", BRIGHTER),
+    "Select": ("Select", ("Shift", "a patch of one colour"), ("Ctrl", "add, or take away"),
+               ("Ctrl+Shift", "add a patch"), ("Shift+double-click", "join diagonals too")),
+    "Line": ("Draw Line", BRIGHTER),
+    "Eraser": ("Erase", ("Double-click", "erase the whole selection")),
+    "Rectangle": ("Draw Rectangle", ("Shift", "fill it"), BRIGHTER, ("Ctrl+Shift", "both")),
+    "Circle": ("Draw Circle", ("Shift", "fill it"), BRIGHTER, ("Ctrl+Shift", "both")),
+    "Fill": ("Fill", BRIGHTER),
+    "Replace": ("Replace Colour", ("Right button", "swap the colours round"), BRIGHTER),
+    "Text": ("Type Text", ("Alt", "print over (OVER 1)"), ("Right button", "remove a character"))}
 BG, FG, GRID = "#26262b", "#e8e8ea", "#3a3a40"
 RGB = {colour: bytes(int(colour[i:i + 2], 16) for i in (1, 3, 5)) for colour in (*HEX, GRID)}
-BUTTON, BLUE, GREEN, ACCENT = "#3a3a42", "#2f6fd0", "#238a43", "#ff9d2e"
-WARN, DARK, GREY = "#ff5a4d", "#18181b", "#9a9aa2"
+BUTTON, BLUE, GREEN, RED, ACCENT = "#3a3a42", "#2f6fd0", "#238a43", "#c02020", "#ff9d2e"
+WARN, DARK, GREY, YELLOW = "#ff5a4d", "#18181b", "#9a9aa2", HEX[14]
 LOST = "Some text will be lost"
 PEEK_COLOURS = {"bits0": HEX[10], "bits1": HEX[3], "control": HEX[13], "keyword": HEX[11],
                 "text0": HEX[12], "text1": HEX[14]}
@@ -1757,6 +1794,11 @@ ICONS = {
               ("-", rect(14.2, 10.6, 15.8, 20.4))],
     "load": [("+", [(1, 4), (9, 4), (11.4, 6.8), (22, 6.8), (22, 21), (1, 21)]),
              ("-", rect(1, 9.4, 22, 10.8))],
+    "left": [("+", [(1, 12), (12, 2), (12, 22)]), ("+", rect(11, 8.6, 23, 15.4))],
+    "right": [("+", [(23, 12), (12, 2), (12, 22)]), ("+", rect(1, 8.6, 13, 15.4))],
+    "swap": [("+", [(0, 12), (8.4, 3), (8.4, 21)]), ("+", [(24, 12), (15.6, 3), (15.6, 21)]),
+             ("+", rect(7, 9, 17, 15))],
+    "remove": [("+", bar(4, 4, 20, 20, 5.4)), ("+", bar(20, 4, 4, 20, 5.4))],
 }
 
 
@@ -1963,6 +2005,7 @@ def alt_down(event):
 class Palette(tk.Toplevel):
     """Every character and keyword that can go in a picture's text."""
     CELL = 24
+    BLOCKS = (139, 131, 135, 138, 143, 133, 142, 140, 141, 132, 140, 136, 137, 128, 134, 129, 131, 130)
 
     def __init__(self, app):
         super().__init__(app.root, bg=BG, padx=10, pady=8)
@@ -1971,13 +2014,17 @@ class Palette(tk.Toplevel):
         self.resizable(False, False)
         self.transient(app.root)
         self.hint = tk.StringVar()
-        self.codes = [*range(32, 128), *range(128, 144)]
-        self.canvas = tk.Canvas(self, width=16 * self.CELL, height=7 * self.CELL, bg="black",
+        # the keypad, a gap, and the block graphics
+        self.codes = {(n % 16, n // 16): 32 + n for n in range(96)}
+        self.codes.update({(17 + n % 3, n // 3): code for n, code in enumerate(self.BLOCKS)})
+        size = self.CELL
+        self.canvas = tk.Canvas(self, width=20 * size, height=6 * size, bg="black",
                                 highlightthickness=0)
-        self.canvas.pack()
-        self.items = [self.canvas.create_image(
-            n % 16 * self.CELL + self.CELL // 2, n // 16 * self.CELL + self.CELL // 2)
-            for n in range(len(self.codes))]
+        self.canvas.pack(anchor="w")
+        self.canvas.create_rectangle(16 * size, 0, 17 * size, 6 * size, fill=BG, width=0)
+        for (x, y), code in self.codes.items():
+            self.canvas.create_image(x * size + size // 2, y * size + size // 2, image=(
+                app.palette_glyphs.get(code, 16, (232, 232, 234), (38, 38, 43))))
         self.box = self.canvas.create_rectangle(0, 0, 0, 0, outline=ACCENT, state="hidden")
         self.canvas.bind("<Button-1>", self.pick)
         self.canvas.bind("<Motion>", self.hover)
@@ -1989,17 +2036,15 @@ class Palette(tk.Toplevel):
             b = tk.Label(words, text=word, **look)
             b.grid(row=n // 7, column=n % 7, sticky="ew", padx=1, pady=1)
             b.bind("<Button-1>", lambda e, w=word: app.type_keyword(w, alt_down(e)))
-            b.bind("<Enter>", lambda _e, w=word: self.hint.set(
-                w + ": a keyword, so one byte however long it is"))
+            b.bind("<Enter>", lambda _e, w=word: self.describe(w, TOKENS[w]))
             b.bind("<Leave>", lambda _e: self.hint.set(""))
         for column in range(7):
             words.columnconfigure(column, weight=1, uniform="words")
-        tk.Label(self, textvariable=self.hint, bg=BG, fg=FG, font=app.palette_font).pack(side="right")
+        tk.Label(self, text="Keywords only cost 1 CHR$", bg=BG, fg=FG,
+                 font=app.palette_font).pack(side="left")
+        tk.Label(self, textvariable=self.hint, bg=BG, fg=YELLOW, font=app.palette_font).pack(side="right")
         self.bind("<Key>", app.on_key)
         self.protocol("WM_DELETE_WINDOW", self.withdraw)
-        for code, item in zip(self.codes, self.items):
-            self.canvas.itemconfig(item, image=app.palette_glyphs.get(
-                code, 16, (232, 232, 234), (38, 38, 43)))
         self.update_idletasks()
         # over the clipboards, and past the edge of the window if there is room on the screen
         root = app.root
@@ -2009,26 +2054,31 @@ class Palette(tk.Toplevel):
         self.geometry("+%d+%d" % (max(0, x), max(0, y)))
 
     def at(self, event):
-        x, y = event.x // self.CELL, event.y // self.CELL
-        return y * 16 + x if 0 <= x < 16 and 0 <= y < 7 else None
+        at = event.x // self.CELL, event.y // self.CELL
+        return at if at in self.codes else None
+
+    def describe(self, words, code):
+        self.hint.set("%s : CHR$ %d (0x%02X)" % (words, code, code))
 
     def hover(self, event):
-        n = self.at(event)
-        if n is None:
+        at = self.at(event)
+        if not at:
+            self.leave()
             return
-        x, y = n % 16 * self.CELL, n // 16 * self.CELL
-        self.canvas.coords(self.box, x, y, x + self.CELL - 1, y + self.CELL - 1)
+        (x, y), code = at, self.codes[at]
+        self.canvas.coords(self.box, *(n * self.CELL for n in at),
+                           (x + 1) * self.CELL - 1, (y + 1) * self.CELL - 1)
         self.canvas.itemconfig(self.box, state="normal")
-        self.hint.set("CHR$ %d" % self.codes[n])
+        self.describe("SPACE" if code in (32, 128) else spell(bytes([code])), code)
 
     def leave(self):
         self.canvas.itemconfig(self.box, state="hidden")
         self.hint.set("")
 
     def pick(self, event):
-        n = self.at(event)
-        if n is not None:
-            code = self.codes[n]
+        at = self.at(event)
+        if at:
+            code = self.codes[at]
             self.app.type_codes([0 if code in (32, 128) else code], alt_down(event))
 
 
@@ -2089,6 +2139,21 @@ def spelled(data):
             words = CONTROLS.get(b, "{%d}" % b)
         parts.append((words, start, at))
     return parts
+
+
+def printing(packed):
+    """Which parts of spelled(packed) print on which squares: [(first part, one past the last,
+    squares)]. Control codes go with the character after them."""
+    makers, squares, parts, groups, first = [[] for _ in range(SIZE)], {}, spelled(packed), [], 0
+    unpack(packed, makers)
+    for i, starts in enumerate(makers):
+        for start in starts:
+            squares.setdefault(start, set()).add((i % COLS, i // COLS))
+    for n, (_words, start, _end) in enumerate(parts, 1):
+        if packed[start] >= 32 or n == len(parts):
+            groups.append((first, n, squares.get(start, set())))
+            first = n
+    return groups
 
 
 def spell(name):
@@ -2194,7 +2259,7 @@ class TapeBrowser(tk.Toplevel):
         views.pack(fill="x", pady=(6, 0))
         self.hint = tk.StringVar()
         self.view_buttons = view_buttons(views, app, self.view, None, self.words, self.show, self.hint)
-        tk.Label(views, textvariable=self.hint, **text).pack(side="left", padx=6)
+        tk.Label(views, textvariable=self.hint, **{**text, "fg": YELLOW}).pack(side="left", padx=6)
         tk.Checkbutton(
             views, text="Render full SCREEN$", variable=self.full, command=self.change_mode,
             takefocus=0, selectcolor=BG, activebackground=BG, activeforeground=FG,
@@ -2355,7 +2420,7 @@ class Preview(tk.Frame):
         views.pack(anchor="w", pady=(6, 0))
         self.hint = tk.StringVar()
         view_buttons(views, app, self.view, self.ghost, self.words, self.show, self.hint)
-        tk.Label(self, textvariable=self.hint, bg=BG, fg=FG, font=app.font, anchor="nw",
+        tk.Label(self, textvariable=self.hint, bg=BG, fg=YELLOW, font=app.font, anchor="nw",
                  justify="left", wraplength=COLS * 8, height=3).pack(anchor="w", pady=6)
         self.bind("<Destroy>", self.stop_flash)
 
@@ -2685,7 +2750,7 @@ class ExportWindow(tk.Toplevel):
             tk.Label(self.files, text="Nothing ticked", **{**look, "fg": "#77777f"}).pack(fill="x")
         loses = self.loses()
         self.make.config(state="normal" if self.wanted() else "disabled",
-                         bg="#c02020" if loses else BLUE)
+                         bg=RED if loses else BLUE)
         self.warned.config(image=self.warning if loses else "")
         self.preview.show()
 
@@ -2810,6 +2875,7 @@ Mouse, on the picture
   Replace tool, right drag     L colour becomes R colour
   Rectangle, Circle            drag out a box. Hold Shift to fill it, at any
                                time before you let go
+  ... and Line                 what you drew is selected when you let go
   Fill tool                    fill a patch of one colour. If there is a
                                selection, click in it to fill all of it
   Eraser tool, drag            both layers to the border colour, and no text.
@@ -2825,20 +2891,25 @@ Mouse, on the picture
                                that is already selected takes away instead
 
 Mouse, elsewhere
+  Point at a button            what it does, in yellow in the bottom line
+  Rest on a tool               what Ctrl, Shift and so on do with it
   Name box                     the picture's name. Enter or Esc when done
-  <-> under a clipboard        swap it with the main picture
   Left / right-click a colour  set the L / R colour and its brightness
   Left-click a border colour   set the border
   CLS                          empty the picture, after asking
   Drag on a clipboard          select, whichever tool is active. Ctrl and
                                Shift work there too
-  Clipboard buttons            pen nib    ink
+  Clipboard buttons, left      left       copy it to the main picture
+                               both ways  swap it with the main picture
+                               right      copy the main picture to it
+                               X          empty it
+  Clipboard buttons, right     pen nib    ink
                                page       paper
                                ghost      dots of the other layer
                                T          text on/off
                                #          grid on/off
                                lightning  flash
-                               disk       save (.bin)
+                               disk       save (.bin). Red: not saved yet
                                folder     load (.bin, .tap, .tzx)
 
 Moving a selection, or something being pasted
@@ -2883,10 +2954,13 @@ Editing and files
   Ctrl + V                     paste
   Del                          clear the selection to the border colour
   W                            swap ink and paper in the selection
+  Ctrl + D                     copy the selection's colours to the other
+                               layer, and show it
   PgUp                         move the selected paper up to the ink
   PgDn                         move the selected ink down to the paper
   Ctrl + Z / Y                 undo / redo
-  Ctrl + N / O / S             new / open / save
+  Ctrl + N / O / S             new / open / save. If you have changed the
+                               picture's name, save asks for a file
   Ctrl + Shift + S             save as
   Ctrl + E                     export
 
@@ -2915,7 +2989,11 @@ THE EXPORT WINDOW
 
 THE PEEK WINDOW
 
-  Click, or arrow keys         mark the same place in the other box
+  Click, or arrow keys         mark the same place in the other box. With the
+                               Text tool, the caret goes where it prints.
+                               With the Select tool, those squares are
+                               selected. The caret, or a selection, marks it
+                               here
   Ctrl + A / C                 select everything / copy
   Esc                          close
 
@@ -2931,11 +3009,14 @@ THE TAPE BROWSER
 """
 
 
+MOVES = ("Left", "Right", "Up", "Down", "Home", "End", "Prior", "Next")
+
+
 def read_only(box):
     """Let the cursor move, and things be selected and copied, but nothing changed."""
     def key(event):
-        moving = event.keysym in ("Left", "Right", "Up", "Down", "Home", "End", "Prior", "Next")
-        if not moving and not (event.state & 4 and event.keysym.lower() in ("a", "c", "insert")):
+        if event.keysym not in MOVES and not (
+                event.state & 4 and event.keysym.lower() in ("a", "c", "insert")):
             return "break"
         if event.state & 4 and event.keysym.lower() == "a":
             box.tag_add("sel", "1.0", "end-1c")
@@ -2977,14 +3058,16 @@ class PeekWindow(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app.root, bg=BG, padx=12, pady=10)
         self.title("PEEK")
-        self.app, self.shown = app, None
+        self.resizable(False, False)
+        self.app, self.shown, self.followed, self.selection, self.picking = app, None, None, None, False
         self.fixed = font.nametofont("TkFixedFont").copy()
         self.fixed.config(size=-max(13, -app.font.cget("size") + 2), weight="bold")
-        look = dict(width=72, font=self.fixed, bg=DARK, fg=FG, relief="flat", padx=8, pady=6,
+        # the longest string fits with a little to spare: rows of RANDOMIZEs, with a name and version
+        look = dict(width=80, font=self.fixed, bg=DARK, fg=FG, relief="flat", padx=8, pady=6,
                     wrap="word", insertbackground=ACCENT, insertwidth=2)
         self.warning = speccy(self, LOST, 2, 2)
         self.lost = tk.Label(self, bg=BG, bd=0)
-        self.words, self.hexes = tk.Text(self, height=8, **look), tk.Text(self, height=6, **look)
+        self.words, self.hexes = tk.Text(self, height=14, **look), tk.Text(self, height=6, **look)
         for title, box in (("The steg: what, and how many bits", self.words),
                            ("The same in hex and binary", self.hexes)):
             tk.Label(self, text=title, bg=BG, fg=GREY, font=app.font).pack(anchor="w", pady=(4, 2))
@@ -2995,10 +3078,10 @@ class PeekWindow(tk.Toplevel):
             box.tag_raise("sel")
             read_only(box)
             for event in ("<KeyRelease>", "<ButtonRelease-1>", "<B1-Motion>", "<Button-1>"):
-                box.bind(event, lambda _e, b=box: self.after_idle(self.mark, b), add=True)
+                box.bind(event, lambda e, b=box: self.moved(e, b), add=True)
         self.lost.pack(anchor="w", pady=(8, 0))
         self.bind("<Escape>", lambda _e: self.destroy())
-        self.show()
+        self.follow()
         self.words.focus_set()
 
     def show(self):
@@ -3018,30 +3101,63 @@ class PeekWindow(tk.Toplevel):
                 self.places.append((at, at + len(words), across, across + len(same)))
                 across += len(same)
             at += len(words)
+        # each group of parts that prints something: their numbers in places, and the squares.
+        # The flag, the border and the length come before the text
+        self.groups = [(range(first + 3, last + 3), squares) for first, last, squares in printing(
+            pack(trimmed(attrs, text)))] if len(self.places) > 3 else []
         for box in (self.words, self.hexes):
             box.mark_set("insert", "1.0")
         self.lost.config(image=self.warning if self.app.main.overflows() else "")
 
+    def moved(self, event, box):
+        # letting go of Alt, say, has not chosen anything
+        if event.type != tk.EventType.KeyRelease or event.keysym in MOVES or event.keysym in "aA":
+            self.after_idle(self.mark, box)
+
     def mark(self, box):
-        """Find what is chosen in one box, and mark it in both."""
+        """Find what is chosen in one box, and mark it in both. With the Text and Select tools,
+        mark the squares that it prints on too, and the rest of what it takes to print there."""
         def offset(index):
             return len(box.get("1.0", index))
         chosen = box.tag_ranges("sel")
         first, last = map(offset, chosen) if chosen else (offset("insert"),) * 2
-        found = []
-        for place in self.places:
+        found = set()
+        for n, place in enumerate(self.places):
             # the space after a part in hex counts as the part
             start, end = (place[2], place[3] + 1) if box is self.hexes else place[:2]
             if start <= first < end or first < end and start < last:
-                found.append(place)
-        for other in (self.words, self.hexes):
-            other.tag_remove("same", "1.0", "end")
-        for start, end, low, high in found:
+                found.add(n)
+        if self.app.typing() or self.app.selecting():
+            groups = [(parts, squares) for parts, squares in self.groups if found & set(parts)]
+            found.update(*(parts for parts, _ in groups))
+            self.picking = True
+            self.app.show_printed(set().union(*(squares for _, squares in groups)))
+            self.picking = False
+        self.light(found)
+
+    def follow(self):
+        """Keep up with the picture, and with the caret or the selection: mark what prints there."""
+        self.show()
+        squares = self.app.pointed()
+        now, before = (self.shown, squares, self.app.printed), self.followed
+        again = now == before and self.app.selection is self.selection
+        self.followed, self.selection = now, self.app.selection
+        if again or self.picking or not squares and not (before and before[1]):
+            return
+        for box in (self.words, self.hexes):
+            box.tag_remove("sel", "1.0", "end")
+        self.light(set().union(*(parts for parts, prints in self.groups if squares & prints)))
+
+    def light(self, found):
+        for box in (self.words, self.hexes):
+            box.tag_remove("same", "1.0", "end")
+        places = [self.places[n] for n in sorted(found)]
+        for start, end, low, high in places:
             self.words.tag_add("same", "1.0+%dc" % start, "1.0+%dc" % end)
             self.hexes.tag_add("same", "1.0+%dc" % low, "1.0+%dc" % high)
-        if found:
-            self.words.see("1.0+%dc" % found[0][0])
-            self.hexes.see("1.0+%dc" % found[0][2])
+        if places:
+            self.words.see("1.0+%dc" % places[0][0])
+            self.hexes.see("1.0+%dc" % places[0][2])
 
 
 # ---------------------------------------------------------------- screens
@@ -3093,11 +3209,13 @@ class Screen:
         self.shown = c.create_image(0, 0, anchor="nw")       # every square, as one image
         self.image = None
         self.cross_at = None
-        self.cross = [c.create_line(0, 0, 0, 0, state="hidden", capstyle="projecting")
-                      for _ in range(2 * (COLS + ROWS) if grid else 0)]
         self.squared = tk.BooleanVar(value=False)    # a clipboard's grid
         self.lines = [c.create_line(0, 0, 0, 0, state="hidden", fill=GRID)
                       for _ in range(0 if grid else COLS + ROWS + 2)]
+        self.cross = [c.create_line(0, 0, 0, 0, state="hidden", capstyle="projecting")
+                      for _ in range(2 * (COLS + ROWS))]
+        self.far = 0, 0              # the last pixel
+        self.closing = None          # the colour of the line that closes the grid
         self.rubber = c.create_rectangle(0, 0, 0, 0, outline="white", state="hidden")
         self.outlined = None
         for button in (1, 3):
@@ -3113,8 +3231,15 @@ class Screen:
         """What there is to save."""
         return bytes(self.attrs), self.border, tuple(self.text), self.name
 
+    def unsaved(self):
+        return self.picture() != self.document.saved
+
     def state(self):
         return (*self.picture(), self.version, self.document)
+
+    def copy(self):
+        """The same, but saving one of them won't make the other count as saved."""
+        return (*self.picture(), self.version, Document(self.document.saved, self.document.path))
 
     def put(self, attrs, border, text, name, version="", document=None):
         """Undo puts the same document back, so it still knows where it was last saved."""
@@ -3141,7 +3266,7 @@ class Screen:
         left, top = (w - COLS * cell) // 2, (h - ROWS * cell) // 2
         if (cell, left, top) == (self.cell, self.left, self.top):
             return
-        self.cell, self.left, self.top = cell, left, top
+        self.cell, self.left, self.top, self.far = cell, left, top, (w - 1, h - 1)
         self.canvas.coords(self.shown, left, top)
         ends = [(x, 0, x, ROWS) for x in range(COLS + 1)] + [(0, y, COLS, y) for y in range(ROWS + 1)]
         for item, (x0, y0, x1, y1) in zip(self.lines, ends):
@@ -3158,7 +3283,10 @@ class Screen:
         if not self.words.get():
             text = NO_TEXT
         text = respaced(tuple(text))
-        wanted = (bytes(attrs), text, layer, ghost, flashing)
+        # the grid needs one more line on the right and at the bottom. It can't be left out of the
+        # image while it flashes, so it hides in the border
+        closing = HEX[self.border] if flashing else GRID
+        wanted = (bytes(attrs), text, layer, ghost, flashing, closing)
         if wanted == self.drawn:
             return
         self.drawn = wanted
@@ -3176,6 +3304,9 @@ class Screen:
             if self.looks.get(i) != look:
                 self.looks[i] = look
                 changed.append(i)
+        if self.grid and closing != self.closing:
+            changed = range(SIZE)
+        self.closing = closing
         if changed:
             self.render(changed)
 
@@ -3195,12 +3326,11 @@ class Screen:
                 if square is None:
                     square = tiles[key] = tile(*key)
                 squares.append(square)
-            edges = [RGB[self.looks[y * COLS + x][1]] for x in range(x0, x1 + 1)]
             if last_x:
-                squares.append([edges[-1]] * size)
+                squares.append([RGB[self.closing]] * size)
             rows += map(b"".join, zip(*squares))
         if last_y:
-            rows.append(b"".join(edge * size for edge in edges) + edges[-1] * last_x)
+            rows.append(RGB[self.closing] * (len(rows[0]) // 3))
         data = b"P6 %d %d 255\n" % (len(rows[0]) // 3, len(rows)) + b"".join(rows)
         if self.image:
             self.canvas.tk.call(self.image, "put", data, "-format", "ppm", "-to", x0 * size, y0 * size)
@@ -3238,8 +3368,7 @@ class Screen:
     def show_cross(self, at):
         """Light the grid lines either side of one cell's column and row, in pieces
         one cell long so that each can suit the colours next to it."""
-        if not (self.grid and self.shows.get() != "flash" and at
-                and 0 <= at[0] < COLS and 0 <= at[1] < ROWS):
+        if not (self.shows.get() != "flash" and at and 0 <= at[0] < COLS and 0 <= at[1] < ROWS):
             at = None
         if at is None and self.cross_at is None:
             return
@@ -3248,7 +3377,7 @@ class Screen:
             for item in self.cross:
                 self.canvas.itemconfig(item, state="hidden")
             return
-        outside, c = HEX[self.app.border], self.cell
+        (far_x, far_y), outside, c = self.far, HEX[self.border], self.cell
 
         def seen(x, y):
             inside = 0 <= x < COLS and 0 <= y < ROWS
@@ -3259,10 +3388,87 @@ class Screen:
                    for y in (at[1], at[1] + 1) for x in range(COLS)]
         for item, (x0, y0, x1, y1, a, b) in zip(self.cross, pieces):
             colour, thickness = cross_look(a, b)
-            self.canvas.coords(item, self.left + x0 * c, self.top + y0 * c,
-                               self.left + x1 * c, self.top + y1 * c)
-            self.canvas.itemconfig(item, fill=colour, state="normal",
-                                   width=1 if thickness == 1 else max(thickness, c * thickness // 20))
+            self.canvas.coords(item, min(self.left + x0 * c, far_x), min(self.top + y0 * c, far_y),
+                               min(self.left + x1 * c, far_x), min(self.top + y1 * c, far_y))
+            # a clipboard's squares are too small for thick ones
+            self.canvas.itemconfig(item, fill=colour, state="normal", width=1 if (
+                thickness == 1 or not self.grid) else max(thickness, c * thickness // 20))
+
+
+class Popup:
+    """A small window that appears beside the mouse when it rests on a widget."""
+    WAIT = 500
+
+    def __init__(self, widget, title, lines, face):
+        self.widget, self.title, self.lines, self.face = widget, title, lines, face
+        self.job = self.window = None
+        widget.bind("<Enter>", self.wait, add=True)
+        for event in ("<Leave>", "<ButtonPress>", "<Destroy>"):
+            widget.bind(event, self.hide, add=True)
+
+    def wait(self, _event):
+        self.hide()
+        self.job = self.widget.after(self.WAIT, self.show)
+
+    def hide(self, _event=None):
+        if self.job:
+            self.widget.after_cancel(self.job)
+        if self.window:
+            self.window.destroy()
+        self.job = self.window = None
+
+    def show(self):
+        self.job = None
+        window = self.window = tk.Toplevel(self.widget, bg=GREY)
+        window.withdraw()
+        window.overrideredirect(True)
+        inside = tk.Frame(window, bg=DARK, padx=8, pady=5)
+        inside.pack(padx=1, pady=1)
+        look = dict(bg=DARK, font=self.face, anchor="w", padx=0, pady=0, bd=0)
+        tk.Label(inside, text=self.title, fg=YELLOW, **look).pack(anchor="w")
+        for line in self.lines:
+            tk.Label(inside, text=" - ".join(line), fg=FG, **look).pack(anchor="w")
+        window.update_idletasks()
+        x, y = window.winfo_pointerxy()
+        below = y + 20 + window.winfo_reqheight() <= window.winfo_screenheight()
+        window.geometry("+%d+%d" % (x + 14, y + 20 if below else y - 10 - window.winfo_reqheight()))
+        window.deiconify()
+        window.lift()
+
+
+def choose(root, question, answers):
+    """Ask something in a small window. Returns which answer was picked, or 0 if it is closed.
+    The first is the default."""
+    window, picked = tk.Toplevel(root, bg=BG, padx=24, pady=16), [0]
+    window.title("zxattr")
+    window.resizable(False, False)
+    window.transient(root)
+    look = font.nametofont("TkDefaultFont")
+
+    def pick(n):
+        picked[0] = n
+        window.destroy()
+    tk.Label(window, text=question, bg=BG, fg=FG, font=look).pack(pady=(4, 16))
+    row = tk.Frame(window, bg=BG)
+    row.pack()
+    buttons = [tk.Button(row, text=words, command=lambda n=n: pick(n), width=11, pady=4, fg="white",
+                         bg=BUTTON if n else BLUE, font=look, bd=0, activebackground="#4a4a54",
+                         highlightbackground=BG,
+                         activeforeground="white", default="normal" if n else "active")
+               for n, words in enumerate(answers)]
+    for n, b in enumerate(buttons):
+        b.pack(side="left", padx=6)
+        b.bind("<Return>", lambda _e, n=n: pick(n))
+        for key, step in (("Left", -1), ("Right", 1)):
+            b.bind("<%s>" % key, lambda _e, to=(n + step) % len(buttons): buttons[to].focus_set())
+    window.bind("<Escape>", lambda _e: pick(0))
+    window.update_idletasks()
+    window.geometry("+%d+%d" % (root.winfo_rootx() + (root.winfo_width() - window.winfo_reqwidth()) // 2,
+                                root.winfo_rooty() + (root.winfo_height() - window.winfo_reqheight()) // 3))
+    buttons[0].focus_set()
+    window.grab_set()
+    root.wait_window(window)
+    return picked[0]
 
 
 class App:
@@ -3292,6 +3498,8 @@ class App:
         self.tool = tk.StringVar(value="Pencil")
         self.status, self.title = tk.StringVar(), tk.StringVar()     # title: the name box
         self.renaming = None         # how things were before the name box was used
+        self.printed = None          # caret, picture, and the squares that PEEK has chosen
+        self.shape = self.drawn = None               # the squares of a line, rectangle or circle
         self.border_area = 0, 0      # the size of the main canvas
         self.flashes = None
 
@@ -3356,6 +3564,8 @@ class App:
         edit.add_separator()
         edit.add_command(label="Select all", accelerator="Ctrl+A", command=self.select_all)
         edit.add_command(label="Swap ink and paper", accelerator="W", command=self.swap)
+        edit.add_command(label="Duplicate to the other layer", accelerator="Ctrl+D",
+                         command=self.duplicate)
         edit.add_command(label="Move paper up to ink", accelerator="PgUp",
                          command=lambda: self.promote("paper", "ink"))
         edit.add_command(label="Move ink down to paper", accelerator="PgDn",
@@ -3425,23 +3635,25 @@ class App:
 
         def radios(var, options, command, look):
             """Two columns. look(words, icon) gives what is different about each button."""
-            box = tk.Frame(panel, bg=BG)
+            box, made = tk.Frame(panel, bg=BG), []
             box.pack(fill="x")
             for n, (words, value, icon) in enumerate(options):
-                tk.Radiobutton(
+                made.append(tk.Radiobutton(
                     box, value=value, variable=var, command=command, indicatoron=False, takefocus=0,
                     bg=BUTTON, fg=FG, selectcolor=BLUE, activebackground="#4a4a54",
-                    activeforeground=FG, bd=0, padx=8, pady=4, **look(words, icon)
-                ).grid(row=n // 2, column=n % 2, sticky="nsew", padx=1, pady=1)
+                    activeforeground=FG, bd=0, padx=8, pady=4, **look(words, icon)))
+                made[n].grid(row=n // 2, column=n % 2, sticky="nsew", padx=1, pady=1)
             for column in (0, 1):
                 box.columnconfigure(column, weight=1, uniform="buttons")
+            return made
 
-        def tick(text, var, icon=None, parent=panel):
+        def tick(text, var, tip, icon=None, parent=panel):
             b = tk.Checkbutton(parent, text=text, variable=var, command=self.refresh, takefocus=0,
                                bg=BG, fg=FG, selectcolor=BG, font=self.font, activebackground=BG,
                                activeforeground=FG, anchor="w")
             if icon:
                 b.config(image=self.icons[icon], compound="left", text=" " + text)
+            self.explain(b, tip)
             return b
 
         def box(parent, index, row, column, height=1):
@@ -3452,12 +3664,17 @@ class App:
             return b
 
         heading("LAYER")
-        radios(self.layer, (("PAPER", "paper", "paper"), ("INK", "ink", "ink")), self.show_layer,
-               lambda words, icon: dict(image=self.labels.get(words, icon)))
+        for b, tip in zip(radios(
+                self.layer, (("PAPER", "paper", "paper"), ("INK", "ink", "ink")), self.show_layer,
+                lambda words, icon: dict(image=self.labels.get(words, icon))), (
+                "Draw on the paper layer (P)", "Draw on the ink layer (I)")):
+            self.explain(b, tip)
         row = tk.Frame(panel, bg=BG)
         row.pack(fill="x")
-        tick("Ghost layer (H)", self.main.ghost, "ghost", row).pack(side="left")
-        tick("Text (Ctrl+T)", self.main.words, "text", row).pack(side="right")
+        tick("Ghost layer (H)", self.main.ghost, "Show Hidden: dots of the other layer (H)", "ghost",
+             row).pack(side="left")
+        tick("Text (Ctrl+T)", self.main.words, "Show Text, and work on it (Ctrl+T)", "text",
+             row).pack(side="right")
         heading("COLOUR - left / right mouse button")
         grid = tk.Frame(panel, bg=BG)
         grid.pack()
@@ -3470,14 +3687,21 @@ class App:
                 b = self.colour_boxes[index] = box(grid, index, at, column)
                 if index == i < 4:
                     b.grid(pady=(0, 8))              # a gap between 0-3 and 4-7
+                self.explain(b, "%s%s: left-click for L, right-click for R" % (
+                    "Bright " * (index > 7), NAMES[i] if index > 7 else NAMES[i].capitalize()))
                 b.bind("<Button-1>", lambda _e, c=index: self.pick_colour(1, c))
                 b.bind("<Button-3>", lambda _e, c=index: self.pick_colour(3, c))
-        tick("Keep each cell's own BRIGHT (B)", self.keep).pack(fill="x")
+        tick("Keep each cell's own BRIGHT (B)", self.keep,
+             "Drawing doesn't change how bright a square is, except with Ctrl (B)").pack(fill="x")
         heading("TOOL")
-        radios(self.tool, [("%s (%s)" % (t, k.upper()), t, icon) for t, k, icon in TOOLS],
-               self.tool_changed, lambda words, icon: dict(
-                   text=" " + words, image=self.icons[icon], compound="left", anchor="w",
-                   font=self.font))
+        made = radios(self.tool, [("%s (%s)" % (t, k.upper()), t, icon) for t, k, icon in TOOLS],
+                      self.tool_changed, lambda words, icon: dict(
+                          text=" " + words, image=self.icons[icon], compound="left", anchor="w",
+                          font=self.font))
+        for b, (tool, key, _icon) in zip(made, TOOLS):
+            name, *lines = TOOL_KEYS[tool]
+            self.explain(b, "%s (%s)" % (name, key.upper()))
+            Popup(b, name, lines, self.font)
         cls = self.cls_button = tk.Button(heading("BORDER / CLS"), image=self.labels.get("CLS", "clear"),
                         command=self.clear, takefocus=0, bg=BUTTON, bd=0, padx=6,
                         activebackground="#4a4a54")
@@ -3490,21 +3714,31 @@ class App:
             b = box(grid, i, i // 4, i % 4)
             b.config(text=str(i))
             b.bind("<Button-1>", lambda _e, c=i: self.pick_border(c))
+            self.explain(b, "%s border (Ctrl+%d)" % (NAMES[i].capitalize(), i))
             self.border_boxes.append(b)
         row = tk.Frame(panel, bg=BG)
         row.pack(fill="x", pady=(14, 0))
         self.view_button = tk.Button(row, command=self.toggle_view, takefocus=0, bg=BLUE, bd=0)
         self.view_button.pack(side="left", fill="x", expand=True)
         self.explain(self.view_button, "See it flash, as it will on a Spectrum (V)")
-        tick("Ghost", self.main.flash_ghost, "ghost", row).pack(side="left", padx=(8, 0))
+        tick("Ghost", self.main.flash_ghost, "Show Hidden while it flashes too (H)", "ghost", row).pack(
+            side="left", padx=(8, 0))
 
     def build_screens(self):
         self.side = tk.Frame(self.root, bg=BG)
         self.side.pack(side="left", fill="both", expand=True)
         self.status_bar = tk.Frame(self.side, bg=BG)
         self.status_bar.pack(side="bottom", fill="x")
-        tk.Label(self.status_bar, textvariable=self.status, bg=BG, fg=FG, anchor="w", padx=8, pady=4,
-                 font=self.font).pack(side="left")
+        look = dict(bg=BG, fg=FG, anchor="w", pady=4, font=self.font)
+        self.status_label = tk.Label(self.status_bar, textvariable=self.status, padx=8, **look)
+        self.status_label.pack(side="left")
+        # where the mouse is goes over the top of that, in columns so that it stays still
+        self.where = tk.Frame(self.status_bar, bg=BG)
+        self.places = [tk.Label(self.where, padx=0, **look) for _ in range(6)]
+        for n, label in enumerate(self.places):
+            label.grid(row=0, column=n, sticky="w", padx=(8 if n == 0 else 0, 0))
+        self.kind, self.was = "message", ""          # of what is in the status bar, and before it
+        self.status.trace_add("write", self.show_status)
         self.area = tk.Frame(self.side, bg=BG)       # arrange() positions what's in here
         self.area.pack(fill="both", expand=True)
         self.area.bind("<Configure>", self.area_changed)
@@ -3512,19 +3746,55 @@ class App:
         self.main = Screen(self.area, self, grid=True)
         self.clips = [Screen(self.area, self, grid=False) for _ in range(3)]
         self.clip_buttons = [self.build_clip_buttons(n, s) for n, s in enumerate(self.clips, 1)]
+        self.clip_moves = [self.build_clip_moves(n, s) for n, s in enumerate(self.clips, 1)]
         self.clip_font = self.font.copy()
         self.clip_lines = [self.build_clip_line(n, s) for n, s in enumerate(self.clips, 1)]
         self.build_strip()
 
     def explain(self, widget, words):
-        """Show some words in the status bar while the mouse is over a widget."""
-        widget.bind("<Enter>", lambda _e: self.status.set(words))
-        widget.bind("<Leave>", lambda _e: self.status.set(""))
+        """Show some words in the status bar while the mouse is over a widget, in yellow. Then put
+        back what was there, unless something else has been said since."""
+        def enter(_event):
+            if self.kind != "tip":
+                self.was = self.status.get() if self.kind == "message" else ""
+            self.say(words, "tip")
+
+        def leave(_event):
+            if self.kind == "tip":
+                self.status.set(self.was)
+        widget.bind("<Enter>", enter)
+        widget.bind("<Leave>", leave)
+
+    def say(self, words, kind):
+        self.next_kind = kind
+        self.status.set(words)
+        self.next_kind = "message"
+
+    next_kind = "message"            # anything that just sets the status is a message
+
+    def show_status(self, *_):
+        self.kind = self.next_kind
+        self.status_label.config(fg=YELLOW if self.kind == "tip" else FG)
+        if self.kind == "place":
+            self.where.place(x=0, y=0, relwidth=1, relheight=1)
+        else:
+            self.where.place_forget()
+
+    def show_place(self, x, y, attr):
+        """Which square the mouse is on, and what is there."""
+        ink, paper, bright = NAMES[attr & 7], NAMES[attr >> 3 & 7], bool(attr & BRIGHT)
+        for label, words in zip(self.places, (
+                "row %d" % y, "col %d" % x, "ink " + ink, "paper " + paper, "bright %d" % bright,
+                "attr %d" % attr)):
+            label.config(text=words)
+        self.say("row %d, col %d   ink %s   paper %s   bright %d   attr %d" % (
+            y, x, ink, paper, bright, attr), "place")
 
     def build_strip(self):
-        """Over the border: the picture's name at the top left, and how full its steg is at the
-        bottom right."""
+        """Over the border: the picture's name at the top left, a warning beside it, how many
+        squares are plotted at the bottom left, and how full the steg is at the bottom right."""
         self.strip = tk.Frame(self.area, bg=BG, padx=6, pady=3)
+        self.plots = tk.Frame(self.area, bg=BG, padx=6, pady=3)
         self.full = tk.Frame(self.area, bg=BG, padx=6, pady=3)
         look = dict(bg=BG, fg=FG, font=self.font)
 
@@ -3548,33 +3818,59 @@ class App:
         self.signed = label("[+ver]", self.strip)
         self.explain(self.signed, "zxattr's version goes in the steg too. Red: there is no room for it")
         self.lost = [speccy(self.root, LOST, across, 2) for across in (1, 2)]
-        self.lost_label = tk.Label(self.full, bg=BG, bd=0)
-        self.steg_label = label("Steg: Used")
+        self.lost_label = tk.Label(self.area, bg=BG, bd=0)
+
+        def pair(parent):
+            """A box with two numbers in it."""
+            both = tk.Frame(parent, bg=DARK)
+            both.pack(side="left", padx=(0, 5))
+            first = label("", both, bg=DARK, padx=4)
+            label("|", both, bg=DARK, fg=GREY)
+            return first, label("", both, bg=DARK, padx=4)
+        label("Steg: Used")
         self.used_label = label("", bg=DARK, padx=4)
         label("Available")
-        both = tk.Frame(self.full, bg=DARK)
-        both.pack(side="left")
-        self.signed_label = label("", both, bg=DARK, padx=4)
-        label("|", both, bg=DARK, fg=GREY)
-        self.free_label = label("", both, bg=DARK, padx=4)
+        self.signed_label, self.free_label = pair(self.full)
+        label("Slack")
+        self.slack_label = label("", bg=DARK, padx=4)
+        label("Plotted", self.plots)
+        self.plotted_label = label("", self.plots, bg=DARK, padx=4)
+        label("Available", self.plots)
+        self.safe_label, self.most_label = pair(self.plots)
         self.explain(self.used_label, "How many bytes the text takes")
         self.explain(self.signed_label, "Room for text, if the name and version are to go in the steg too")
         self.explain(self.free_label, "The most text there is room for, without the name and version")
+        self.explain(self.slack_label, "Solid squares left over, too few to hold another byte")
+        self.explain(self.plotted_label, "How many squares have different ink and paper")
+        self.explain(self.safe_label, "The most you can plot without losing the name or version, "
+                                      "if they still fit")
+        self.explain(self.most_label, "The most you can plot without losing any text, if the name "
+                                      "and version can go")
 
     def build_clip_line(self, number, screen):
-        """What goes under a clipboard: swap, its name and version, and its steg."""
+        """What goes under a clipboard: its name and version, and its steg."""
         line = tk.Frame(self.area, bg=BG)
         look = dict(bg=BG, fg=FG, font=self.clip_font, bd=0, padx=0, pady=0)
-        swap = tk.Label(line, text="<->", **{**look, "bg": BUTTON, "padx": 3})
-        swap.pack(side="left")
-        swap.bind("<Button-1>", lambda _e: self.trade(screen))
-        self.explain(swap, "Clipboard %d: swap it with the main picture" % number)
         count = tk.Label(line, **look)
         count.pack(side="right")
         self.explain(count, "Clipboard %d: bytes of text used / free + spare squares" % number)
         name = tk.Label(line, **look)
         name.pack(side="left", fill="x", expand=True)
         return line, name, count
+
+    def clip_button(self, number, icon, command, tip):
+        b = tk.Label(self.area, image=self.small_icons[icon], bg=BUTTON)
+        b.bind("<Button-1>", lambda _e: command())
+        self.explain(b, "Clipboard %d: %s" % (number, tip))
+        return b
+
+    def build_clip_moves(self, number, screen):
+        """The buttons on its left, between it and the main picture."""
+        return [self.clip_button(number, *button) for button in (
+            ("left", lambda: self.take(number, screen), "COPY TO MAIN"),
+            ("swap", lambda: self.trade(screen), "SWAP WITH MAIN"),
+            ("right", lambda: self.give(number, screen), "COPY FROM MAIN"),
+            ("remove", lambda: self.empty(number, screen), "EMPTY"))]
 
     def build_clip_buttons(self, number, screen):
         def show(mode):
@@ -3590,28 +3886,31 @@ class App:
 
         buttons = {}
         for key, icon, command, tip in (
-                ("I", "ink", lambda: show("ink"), "show and work on ink"),
-                ("P", "paper", lambda: show("paper"), "show and work on paper"),
-                ("G", "ghost", lambda: flip(screen.ghost), "ghost: dots of the other layer"),
-                ("T", "text", lambda: flip(screen.words), "text: show it, and work on it"),
-                ("#", "grid", lambda: flip(screen.squared), "grid"),
-                ("F", "flash", lambda: show("flash"), "flash, and work on both layers"),
-                ("S", "save", lambda: self.save_clip(number, screen), "save as .bin"),
-                ("L", "load", lambda: self.load_clip(screen), "load a .bin, .tap or .tzx")):
-            b = buttons[key] = tk.Label(self.area, image=self.small_icons[icon], bg=BUTTON)
-            b.bind("<Button-1>", lambda _e, c=command: c())
-            b.bind("<Enter>", lambda _e, t=tip: self.status.set("Clipboard %d: %s" % (number, t)))
-            b.bind("<Leave>", lambda _e: self.status.set(""))
+                ("I", "ink", lambda: show("ink"), "Show Ink, and work on it"),
+                ("P", "paper", lambda: show("paper"), "Show Paper, and work on it"),
+                ("G", "ghost", lambda: flip(screen.ghost), "Show Hidden: dots of the other layer"),
+                ("T", "text", lambda: flip(screen.words), "Show Text, and work on it"),
+                ("#", "grid", lambda: flip(screen.squared), "Show Grid"),
+                ("F", "flash", lambda: show("flash"), "FLASH, and work on both layers"),
+                ("S", "save", lambda: self.save_clip(number, screen), "SAVE as .bin"),
+                ("L", "load", lambda: self.load_clip(number, screen), "LOAD a .bin, .tap or .tzx")):
+            buttons[key] = self.clip_button(number, icon, command, tip)
         return buttons
 
     # ---- sizing
 
     def fit_window(self):
         """Measure the panel at two text sizes, so any size can be predicted."""
+        for label, widest in ((self.used_label, 888), (self.signed_label, 88), (self.free_label, 88),
+                              (self.slack_label, 8), (self.plotted_label, 888), (self.safe_label, 888),
+                              (self.most_label, 888)):
+            label.config(text=widest)
+
         def measure(size):
             self.set_text_size(size)
             self.root.update_idletasks()
-            return self.panel.winfo_reqwidth(), self.panel.winfo_reqheight() + self.top_height
+            return (self.panel.winfo_reqwidth(), self.panel.winfo_reqheight() + self.top_height,
+                    self.plots.winfo_reqwidth() + self.full.winfo_reqwidth() + 20)
         small, large = measure(10), measure(20)
         self.panel_fit = [((b - a) / 10, a - (b - a)) for a, b in zip(small, large)]
         dpi = self.root.winfo_fpixels("1i") / 96 if sys.platform == "win32" else 1
@@ -3619,15 +3918,15 @@ class App:
         h = min(self.BASE_H * dpi, self.root.winfo_screenheight() * 0.85)
         # an explicit size stops the window chasing the panel as its text changes
         self.root.geometry("%dx%d" % (w, h))
-        need_w, need_h = (slope * self.MIN_FONT + base for slope, base in self.panel_fit)
+        need_w, need_h, lines = (slope * self.MIN_FONT + base for slope, base in self.panel_fit)
         c = self.MIN_CELL
-        self.root.minsize(round(need_w + (COLS + 2) * c + self.clip_sizes(c)[-1]),
+        self.root.minsize(round(need_w + max((COLS + 2) * c, lines) + self.clip_sizes(c)[-1]),
                           round(need_h + 8))
         self.scale_panel(w, h)
 
     def scale_panel(self, w, h):
         """Largest text that fits the height and keeps the panel under a quarter of the width."""
-        (sw, bw), (sh, bh) = self.panel_fit
+        (sw, bw), (sh, bh), _ = self.panel_fit
         size = int(min((w * 0.24 - bw) / sw, (h - bh - 4) / sh))
         size = min(max(size, self.MIN_FONT), self.MAX_FONT)
         if self.font.cget("size") == -size:
@@ -3642,6 +3941,10 @@ class App:
     def set_text_size(self, size):
         self.font.config(size=-size)
         self.strip_height = self.font.metrics("linespace") + 14
+        names = ["%s " + name for name in NAMES]
+        for n, widest in enumerate((["row 88"], ["col 88"], [w % "ink" for w in names],
+                                    [w % "paper" for w in names], ["bright 8"], ["attr 888"])):
+            self.where.columnconfigure(n, minsize=max(map(self.font.measure, widest)) + size + (n == 0) * 8)
         self.icons.resize(round(size * 1.2))
         self.top_scale = scale = max(1, round(size / 12))
         self.labels.resize(scale, self.icons.size)
@@ -3652,8 +3955,12 @@ class App:
         self.top.config(height=self.top_height)
 
     def on_resize(self, event):
-        if event.widget is self.root:
+        size = event.width, event.height
+        if event.widget is self.root and size != self.last_size:
+            self.last_size = size
             self.resize_soon()
+
+    last_size = None
 
     def area_changed(self, event):
         """While the window is being dragged, only the pictures keep up with it. Everything else
@@ -3677,7 +3984,7 @@ class App:
         small = max(2, (cell - 1) // 3)              # always under a third
         button = max(13, ROWS * small // 8)
         pad = max(4, cell // 3)
-        return small, button, pad, COLS * small + button + 3 * pad
+        return small, button, pad, COLS * small + 2 * button + 4 * pad
 
     def picture_only(self):
         return self.fullscreen and self.viewing
@@ -3697,13 +4004,17 @@ class App:
         self.border_area = w - column, h
         if not hide and not moving:
             self.small_icons.resize(round(button * 0.72))
-            self.clip_font.config(size=-max(7, min(-self.font.cget("size"), round(small * 1.8))))
+            size = -max(7, min(-self.font.cget("size"), round(small * 1.8)))
+            if self.clip_font.cget("size") != size:
+                # Tk rebuilds everything after this, even if nothing changed. On Windows the menus
+                # flash, and we are told that the window has been resized
+                self.clip_font.config(size=size)
         line = self.clip_font.metrics("linespace") + 6
         slot = max(ROWS * small, 8 * button) + line
         gap = max(4, (ROWS * c - 3 * slot) // 2)     # line up with the picture
         top = max(0, (h - 3 * slot - 2 * gap) // 2)
         for n, (screen, buttons) in enumerate(zip(self.clips, self.clip_buttons)):
-            x, y = w - column + pad, top + n * (slot + gap)
+            x, y = w - column + button + 2 * pad, top + n * (slot + gap)
             wide, high = COLS * small, ROWS * small
             under, edge = self.clip_lines[n][0], self.edges[n]
             if hide:
@@ -3713,12 +4024,13 @@ class App:
                 screen.place(x, y, wide, high, small)
                 edge.place(x=x - 2, y=y - 2, width=wide + 4, height=high + 4)
                 under.place(x=x - 2, y=y + high + 3, width=wide + 4, height=line - 3)
-            for i, b in enumerate(buttons.values()):
-                if hide:
-                    b.place_forget()
-                else:
-                    b.place(x=x + COLS * small + pad, y=y + i * button,
-                            width=button, height=button - 1)
+            for left, column_of in ((x - pad - button, self.clip_moves[n]),
+                                    (x + COLS * small + pad, buttons.values())):
+                for i, b in enumerate(column_of):
+                    if hide:
+                        b.place_forget()
+                    else:
+                        b.place(x=left, y=y + i * button, width=button, height=button - 1)
         if moving and self.main.drawn is None:       # the squares have changed size
             self.draw_screens()
             self.stale = True
@@ -3732,19 +4044,22 @@ class App:
 
     def place_strips(self):
         if self.picture_only():
-            self.strip.place_forget()
-            self.full.place_forget()
+            for item in (self.strip, self.plots, self.full, self.lost_label):
+                item.place_forget()
             return
         self.strip.place(x=6, y=4)
         right, bottom = self.border_area
-        # the warning is as big as there is room for, and one letter away from the rest
-        rest = 12 + sum(child.winfo_reqwidth() + 5 for child in self.full.winfo_children()
-                        if child is not self.lost_label)
-        big = rest + self.lost[1].width() + 16 <= right - 12
-        self.lost_label.config(image=self.lost[big])
-        if self.lost_label.winfo_manager():
-            self.lost_label.pack_configure(padx=(0, 16 if big else 8))
+        self.plots.place(x=6, y=bottom - 4, anchor="sw")
         self.full.place(x=right - 6, y=bottom - 4, anchor="se")
+        if not self.main.overflows():
+            self.lost_label.place_forget()
+            return
+        # the warning is as big as there is room for, in the middle of what's left of the top line
+        left = 6 + self.strip.winfo_reqwidth()
+        self.lost_label.config(image=self.lost[self.lost[1].width() + 28 <= right - left])
+        self.lost_label.place(x=(left + right) // 2, y=4, anchor="n",
+                              width=self.lost_label.winfo_reqwidth() + 16,
+                              height=self.strip.winfo_reqheight())
 
     def toggle_fullscreen(self):
         self.fullscreen = not self.fullscreen
@@ -3779,7 +4094,8 @@ class App:
         for screen in (self.main, *self.clips):
             screen.draw(*self.with_floating(screen), self.phase)
         self.main.canvas.config(bg=HEX[self.border])
-        self.main.show_cross(self.main.cross_at)
+        for screen in (self.main, *self.clips):
+            screen.show_cross(screen.cross_at)
         self.draw_outlines()
 
     def refresh(self):
@@ -3799,6 +4115,7 @@ class App:
                             ("F", screen.shows.get() == "flash"), ("G", screen.ghost.get()),
                             ("T", screen.words.get()), ("#", screen.squared.get())):
                 buttons[key].config(bg=BLUE if on else BUTTON)
+            buttons["S"].config(bg=RED if screen.unsaved() else BUTTON)
             for item in screen.lines:
                 screen.canvas.itemconfig(item, state="normal" if screen.squared.get() else "hidden")
         self.view_button.config(
@@ -3808,21 +4125,21 @@ class App:
         for screen, edge, (line, name, count) in zip(self.clips, self.edges, self.clip_lines):
             edge.config(bg=HEX[screen.border])
             used, free = screen.used(), room(screen.attrs)
-            count.config(text=counter(used, screen.attrs), fg=WARN if used >= free else FG)
+            count.config(text=counter(used, screen.attrs),
+                         fg=HEX[10] if used > free else WARN if used == free else FG)
             words = "%s (%s)" % (screen.name, badge(screen.version)) if (
                 screen.name and screen.version) else screen.name
-            space = line.winfo_width() - 12 - self.clip_font.measure("<->" + count.cget("text"))
+            space = line.winfo_width() - 8 - self.clip_font.measure(count.cget("text"))
             while len(words) > 1 and space > 0 and self.clip_font.measure(words) > space:
                 words = words[:-2] + "\u2026"
-            name.config(text=words)
-        for window in self.root.winfo_children():
-            if isinstance(window, PeekWindow):
-                window.show()
-        self.root.title("%s%s - zxattr %s" % (
-            "*" if self.picture() != self.main.document.saved else "", self.main.name or "untitled", VERSION))
+            name.config(text=words, fg=HEX[10] if used > free else FG)
+        title = "%s%s - zxattr %s" % (
+            "*" if self.main.unsaved() else "", self.main.name or "untitled", VERSION)
+        if title != self.root.title():               # Windows redraws the frame each time
+            self.root.title(title)
 
     def show_steg(self):
-        """The line over the picture: the name, and how full the steg is."""
+        """The lines over the border: see build_strip()."""
         if self.title.get().rstrip() != self.main.name:
             self.title.set(self.main.name)
         used, free = self.main.used(), room(self.main.attrs)
@@ -3837,10 +4154,11 @@ class App:
             named or not self.main.name) else WARN)
         self.free_label.config(text=most, fg=WARN if used > free or solid < SPARE else FG)
         self.used_label.config(text=used, fg=WARN if used >= free else FG)
-        if used > free and not self.lost_label.winfo_manager():
-            self.lost_label.pack(side="left", before=self.steg_label)
-        elif used <= free and self.lost_label.winfo_manager():
-            self.lost_label.pack_forget()
+        self.slack_label.config(text=max(0, solid - SPARE) % 8)
+        plotted, safe, limit = plots(self.main.attrs, used, self.main.name)
+        self.plotted_label.config(text=plotted, fg=WARN if plotted >= limit else FG)
+        self.safe_label.config(text=safe, fg=self.signed_label.cget("fg"))
+        self.most_label.config(text=limit, fg=WARN if plotted > limit else FG)
         self.place_strips()
 
     def flash_used(self, times=4):
@@ -3856,14 +4174,20 @@ class App:
             self.refresh()
 
     def draw_outlines(self):
-        """Mark the selection, or the piece being pasted, on whichever screen has it."""
+        """Mark the selection, or the piece being pasted, on whichever screen has it. In Text
+        mode, mark the caret, or whatever PEEK has chosen."""
+        if self.printed and self.printed[:2] != (self.caret, self.picture()):
+            self.printed = None
         where, cells = self.selection or (None, None)
         if self.floating:
             where, cells = self.floating.screen, self.floating.outline()
         elif self.caret and not self.viewing:
-            where, cells = self.main, frozenset([self.caret])
+            where, cells = self.main, self.printed[2] if self.printed else frozenset([self.caret])
         for screen in (self.main, *self.clips):
             screen.draw_outline(cells if screen is where else None)
+        for window in self.root.winfo_children():
+            if isinstance(window, PeekWindow):
+                window.follow()
 
     def show_layer(self):
         self.settle()
@@ -3931,7 +4255,10 @@ class App:
         self.floating = None
         if source and not self.drag:
             target.append(self.state())
-            self.restore(source.pop())
+            state = source.pop()
+            if self.drawn and self.drawn[0] is state and self.drawn[1] is self.selection:
+                self.selection = None                # the shape has gone, so this goes with it
+            self.restore(state)
         else:
             self.refresh()
 
@@ -3991,6 +4318,35 @@ class App:
         if before:
             self.commit(before)
 
+    def replace(self, screen, *picture):
+        before = self.state()
+        self.selection = self.floating = self.caret = None
+        screen.put(*picture)
+        self.commit(before)
+
+    def take(self, number, screen):
+        """Copy a clipboard to the main picture: everything, steg included."""
+        self.finish_name()
+        self.settle()
+        if self.safe_to_discard():
+            self.replace(self.main, *screen.copy())
+            self.status.set("Copied clipboard %d to the main picture" % number)
+
+    def give(self, number, screen):
+        """Copy the main picture to a clipboard."""
+        self.finish_name()
+        self.settle()
+        if self.safe_to_discard(number, screen):
+            self.replace(screen, *self.main.copy())
+            self.status.set("Copied the main picture to clipboard %d" % number)
+
+    def empty(self, number, screen):
+        self.finish_name()
+        self.settle()
+        if self.safe_to_discard(number, screen):
+            self.replace(screen, bytearray([FLASH]) * SIZE, 0, NO_TEXT, "")
+            self.status.set("Emptied clipboard %d" % number)
+
     def trade(self, screen):
         """Swap a clipboard with the main picture: everything, steg included."""
         self.finish_name()
@@ -4003,6 +4359,34 @@ class App:
         self.commit(before)
 
     # ---- text
+
+    def typing(self):
+        return self.tool.get() == "Text" and not self.viewing
+
+    def selecting(self):
+        return self.tool.get() == "Select" and not self.floating
+
+    def pointed(self):
+        """The squares that PEEK should mark: the caret's, or the ones selected on the picture."""
+        if self.floating:
+            return frozenset()
+        if self.caret and self.typing():
+            return self.printed[2] if self.printed else frozenset([self.caret])
+        return self.selected_here() or frozenset()
+
+    def show_printed(self, squares):
+        """Mark the squares that what was chosen in PEEK prints on. In Text mode, put the caret
+        on the first of them. Otherwise, select them."""
+        self.printed = None
+        if squares and not self.typing():
+            self.select(self.main, squares)
+            return
+        if squares:
+            self.selection = self.floating = None
+            self.caret = min(squares, key=lambda at: at[::-1])
+            self.margin = self.caret[0]
+            self.printed = self.caret, self.picture(), frozenset(squares)
+        self.draw_outlines()
 
     def tool_changed(self):
         self.settle()
@@ -4170,6 +4554,24 @@ class App:
         else:
             screen.shows.set(target)
         self.commit(before)
+
+    def duplicate(self):
+        """Copy the selection's colours to the other layer too, and show that. Text stays on the
+        ink, and squares keep their BRIGHT."""
+        if not self.chosen():
+            return
+        screen, cells = self.selection
+        source = screen.shows.get()
+        if source == "flash":
+            self.status.set("Show the ink or the paper first. This copies it to the other one")
+            return
+        before, target = self.state(), "ink" if source == "paper" else "paper"
+        for x, y in cells:
+            i = y * COLS + x
+            screen.attrs[i] = set_layer(screen.attrs[i], target, layer_colour(screen.attrs[i], source) & 7)
+        (self.layer if screen is self.main else screen.shows).set(target)
+        self.commit(before)
+        self.status.set("Copied the %s to the %s: %s" % (source, target, self.describe(cells)))
 
     def clear(self):
         self.settle()
@@ -4387,7 +4789,7 @@ class App:
         if tool == "Text":
             here = (min(max(here[0], 0), COLS - 1), min(max(here[1], 0), ROWS - 1))
             if button == 1:
-                self.caret, self.margin = here, here[0]
+                self.caret, self.margin, self.printed = here, here[0], None
             else:
                 for x, y in line_cells(*last, *here):
                     screen.text[y * COLS + x] = 0
@@ -4409,6 +4811,7 @@ class App:
             else:
                 draw = rect_cells if tool == "Rectangle" else ellipse_cells
                 cells = draw(*start, *here, bool(event.state & 1))
+            self.shape = cells
         self.paint(cells, button, flip, before[0][0])
         self.drag = (start, here, before, button, flip)
         self.refresh()
@@ -4428,6 +4831,9 @@ class App:
         if self.drag and event.num == self.drag[3]:
             self.clicked, self.drag = self.drag[2], None
             self.commit(self.clicked)
+            if self.shape:
+                self.select(self.main, self.shape)
+                self.drawn, self.shape = (self.clicked, self.selection), None
 
     def hover(self, screen, event):
         x, y = screen.cell_at(event)
@@ -4438,9 +4844,7 @@ class App:
         elif screen.shows.get() == "flash":
             return
         elif 0 <= x < COLS and 0 <= y < ROWS:
-            a = screen.attrs[y * COLS + x]
-            self.status.set("row %d, col %d   ink %s   paper %s   bright %d   attr %d" % (
-                y, x, NAMES[a & 7], NAMES[a >> 3 & 7], bool(a & BRIGHT), a))
+            self.show_place(x, y, screen.attrs[y * COLS + x])
         else:
             self.status.set("")
 
@@ -4477,7 +4881,7 @@ class App:
         if event.state & 4:          # Ctrl
             action = {"n": self.new, "o": self.open, "e": self.export, "s": lambda: self.save(shift),
                       "a": self.select_all, "t": self.toggle_text,
-                      "z": self.undo, "y": self.redo, "v": self.paste,
+                      "z": self.undo, "y": self.redo, "v": self.paste, "d": self.duplicate,
                       "x": lambda: self.cut(shift), "c": lambda: self.copy(shift)}.get(key)
             digit = int(key) if key in list("01234567") else self.digit_key(event)
             if action:
@@ -4527,12 +4931,16 @@ class App:
 
     # ---- files
 
-    def safe_to_discard(self):
-        if self.picture() == self.main.document.saved:
+    def safe_to_discard(self, number=0, screen=None):
+        """Offer to save a clipboard, or the main picture, if it needs it. False to leave it."""
+        if not (screen or self.main).unsaved():
             return True
+        name = (screen or self.main).name or "untitled"
         answer = messagebox.askyesnocancel("zxattr", "Save changes to %s?" % (
-            self.main.name or "untitled"))
-        return self.save() if answer else answer is False
+            "clipboard %d (%s)" % (number, name) if screen else name))
+        if answer:
+            return self.save_clip(number, screen) if screen else self.save()
+        return answer is False
 
     def load_picture(self, attrs, border, text, name, version="", document=None):
         """Replace the picture. The clipboards are left alone."""
@@ -4594,8 +5002,9 @@ class App:
                 self.load_picture(*found[0])
                 self.status.set(found[1])
 
-    def load_clip(self, screen):
-        found = self.ask_picture()
+    def load_clip(self, number, screen):
+        self.settle()
+        found = self.safe_to_discard(number, screen) and self.ask_picture()
         if found:
             before = self.state()
             self.selection = self.floating = None
@@ -4648,17 +5057,21 @@ class App:
         return True
 
     def save(self, ask=False):
-        """Back to the same file. The first time, or if ask, choose one."""
+        """Back to the same file. The first time, or if ask, or if the picture has another name
+        now, choose one."""
         self.finish_name()
         self.settle()
-        done = self.write_bin(self.main, "untitled" if ask or not self.main.document.path else None)
+        home = self.main.document
+        ask = ask or not home.path or self.main.name != home.saved[3]
+        done = self.write_bin(self.main, "untitled" if ask else None)
         self.refresh()
         return done
 
     def save_clip(self, number, screen):
         self.settle()
-        self.write_bin(screen, "clip%d" % number)
+        done = self.write_bin(screen, "clip%d" % number)
         self.refresh()
+        return done
 
     def export(self):
         self.finish_name()
@@ -4701,7 +5114,8 @@ class App:
         self.window(PeekWindow)
 
     def quit(self):
-        if self.safe_to_discard():
+        if self.safe_to_discard() and (not any(screen.unsaved() for screen in self.clips) or choose(
+                self.root, "Unsaved Data in Clipboards", ("Stay", "Exit")) == 1):
             self.root.destroy()
 
 
