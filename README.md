@@ -10,6 +10,8 @@ Just run: zxattr.py
 
 <img src="v05_speed/demo/miner/miner.gif" width="180">&nbsp;&nbsp;<img src="v05_speed/demo/clipart/ROSE.gif" width="180">&nbsp;&nbsp;<a href="v05_speed/demo/reelmouth/README.txt"><img src="v05_speed/demo/reelmouth/munching.gif" width="180"></a>&nbsp;&nbsp;<a href="v06_steg/demo/chris/README.txt"><img src="v06_steg/demo/chris/chris.gif" width="180"></a><!-- &nbsp;&nbsp;<img src="v05_speed/demo/noay/noay.gif" width="180"> -->
 
+<img src="v07/demo/clipart/Gym.gif" width="180">&nbsp;&nbsp;<img src="v07/demo/clipart/Circus.gif" width="180">&nbsp;&nbsp;<img src="v07/demo/reelmouth/reelfull.gif" width="180">&nbsp;&nbsp;<img src="v07/demo/clipart/Chad.gif" width="180">
+
 <img src="screenshot.png" width="800" alt="zxattr screenshot">
 
 ```
