@@ -6,6 +6,25 @@ class QTextEdit;
 class QTreeWidget;
 class QScrollBar;
 
+// A small window that appears beside the mouse when it rests on a widget.
+class Popup : public QObject {
+public:
+    Popup(QWidget *, const QFont *, const QString &title, const QStringList &lines);
+protected:
+    bool eventFilter(QObject *, QEvent *) override;
+private:
+    void show();
+    const QFont *face;
+    QString title;
+    QStringList lines;
+    QPointer<QWidget> window;
+    QTimer timer;
+};
+
+// Ask something in a small window. Returns which answer was picked, or 0 if it is closed. The first
+// is the default.
+int choose(App *, const QString &question, const QStringList &answers);
+
 // Every character and keyword that can go in a picture's text.
 class Palette : public QWidget {
 public:
@@ -15,11 +34,13 @@ protected:
     bool eventFilter(QObject *, QEvent *) override;
     void paintEvent(QPaintEvent *) override;
 private:
+    void describe(const QString &words, int code);
     App *app;
     QWidget *canvas;
     Box *hint;
     QImage sheet;
-    int over = -1;
+    QMap<std::pair<int, int>, int> codes;        // what is at each column and row
+    std::optional<QPoint> over;
 };
 
 // I, P and F, G if it is wanted, and T, as icons that explain themselves in hint.
@@ -118,24 +139,31 @@ private:
 };
 
 // What would go in the steg if the picture were saved now, and the same again in hex and binary.
-// Choosing part of it in either box marks it in both.
+// Choosing part of it in either box marks it in both. With the Text and Select tools, it marks the
+// squares that it prints on too, and following those marks it here.
 class PeekWindow : public QWidget {
 public:
     explicit PeekWindow(App *);
-    void show_picture();
+    void follow();
     void mark(QTextEdit *);
     QTextEdit *words, *hexes;
 protected:
     void keyPressEvent(QKeyEvent *) override;
 private:
     struct Place { int start, end, low, high; };
+    struct Followed { Picture shown; Cells squares; std::optional<App::Printed> printed; };
+    void show_picture();
+    void light(const QSet<int> &found);
     App *app;
     std::optional<Picture> shown;
     QList<Place> places;
+    QList<Printing> groups;                      // the parts that print something, by their number in places
+    std::optional<Followed> followed;
+    int selection = 0;
+    bool picking = false;
     Box *lost;
     QImage warning;
     QFont fixed;
-    bool busy = false;
 };
 
 // Pick a block and slide along it, looking for a picture. After run(), result holds the picture and

@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-inline const char *const VERSION = "0.8.13";
+inline const char *const VERSION = "0.8.18";
 constexpr int COLS = 32, ROWS = 24, SIZE = COLS * ROWS;
 constexpr int FLASH = 0x80, BRIGHT = 0x40;
 constexpr double FLASH_SECONDS = 16 / 50.0;     // the ULA swaps every 16 frames at 50Hz
@@ -67,10 +67,13 @@ constexpr char SPACE_MARK = 1;                   // not a character: how the edi
 const QStringList &keywords();                   // token 165 on
 std::string spoken(int token, bool spaced);
 Bytes pack(const Text &);
-std::optional<Text> unpack(const Bytes &);
+std::optional<Text> unpack(const Bytes &, QList<QList<int>> *makers = nullptr);
 Text respaced(const Text &);
 struct Spelled { QString words; int start, end; };
 QList<Spelled> spelled(const Bytes &);
+using Cells = QSet<QPoint>;                      // QPoint(column, row)
+struct Printing { int first, last; Cells squares; };     // parts, up to but not including last
+QList<Printing> printing(const Bytes &);
 
 // the steg
 constexpr int SPARE = 5, NAME_LIMIT = 15, OLD_SPARE = 3;
@@ -84,6 +87,8 @@ QString counter(int used, const Attrs &);
 Text trimmed(const Attrs &, const Text &);
 QString clean_name(const QString &);
 std::pair<bool, bool> signs(const Attrs &, int used, const QString &name);
+struct Plots { int plotted, safe, most; };
+Plots plots(const Attrs &, int used, const QString &name);
 QString badge(const QString &version);
 void need_solid(const Attrs &, int wanted);
 Bytes hide(const Picture &);
@@ -116,8 +121,7 @@ Bytes tap_name(const Bytes &raw);
 bool is_tape(const QString &path);
 QString picture_name(const QString &path);
 
-// drawing. Cells are QPoint(column, row)
-using Cells = QSet<QPoint>;
+// drawing
 QList<QPoint> line_cells(QPoint a, QPoint b);
 QList<QPoint> rect_cells(QPoint a, QPoint b, bool filled);
 QList<QPoint> ellipse_cells(QPoint a, QPoint b, bool filled);

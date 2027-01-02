@@ -151,14 +151,20 @@ const std::vector<Keyword> &keyword_table(bool spaced)
     return tables[spaced];
 }
 
-struct Way { int at; bool spaced, over; std::string way; };
+struct Way { int at; bool spaced, over; std::string way; int tabs; };
+
+bool shorter(const Way &a, const Way &b)
+{
+    return std::pair(a.way.size(), a.tabs) < std::pair(b.way.size(), b.tabs);
+}
 struct Pass { std::string text; QMap<int, std::string> extras; };
 constexpr int LOWEST = (ROWS - 1) * COLS - 1;    // the last square that AT can reach
 
 // Every short way to PRINT some text. Works along the screen, keeping the shortest way to reach
 // each position in each state: whether the last thing printed was a space (the ROM then leaves
-// out the space before a keyword), and whether it is still at the end of the row above. starts
-// is a list of ways to begin. extras holds the codes to go back and print over a square, straight
+// out the space before a keyword), and whether it is still at the end of the row above. If two are
+// the same length, the one with fewer TABs is better, so AT wins a tie. starts is a list of ways
+// to begin. extras holds the codes to go back and print over a square, straight
 // after it.
 std::vector<Way> along(const Pass &pass, const std::vector<Way> &starts)
 {
@@ -170,28 +176,31 @@ std::vector<Way> along(const Pass &pass, const std::vector<Way> &starts)
     for (int i = SIZE - 1, n = SIZE; i >= 0; --i)
         following[i] = n = text[i] ? i : n;
     std::vector<std::vector<Way>> ways(SIZE + 1);
-    auto reach = [&](int at, bool spaced, bool over, const std::string &way) {
+    auto reach = [&](int at, bool spaced, bool over, const std::string &way, int tabs) {
         if (at < 0 || at > SIZE)
             return;
         for (Way &w : ways[at])
             if (w.spaced == spaced && w.over == over) {
-                if (way.size() < w.way.size())
-                    w.way = way;
+                const Way now{at, spaced, over, way, tabs};
+                if (shorter(now, w))
+                    w = now;
                 return;
             }
-        ways[at].push_back({at, spaced, over, way});
+        ways[at].push_back({at, spaced, over, way, tabs});
     };
     for (const Way &w : starts)
-        reach(w.at, w.spaced, w.over, w.way);
+        reach(w.at, w.spaced, w.over, w.way, w.tabs);
     for (int at = 0; at <= last; ++at) {
         const int code = quint8(text[at]), n = following[at], column = at % COLS;
         for (size_t k = 0; k < ways[at].size(); ++k) {
             const Way here = ways[at][k];
-            auto step = [&](int to, std::initializer_list<int> extra, int spaced = -1, int over = -1) {
+            auto step = [&](int to, std::initializer_list<int> extra, int spaced = -1, int over = -1,
+                            int tab = 0) {
                 std::string way = here.way;
                 for (int b : extra)
                     way += char(b);
-                reach(to, spaced < 0 ? here.spaced : spaced, over < 0 ? to % COLS == 0 : over, way);
+                reach(to, spaced < 0 ? here.spaced : spaced, over < 0 ? to % COLS == 0 : over, way,
+                      here.tabs + tab);
             };
             if (pass.extras.contains(at)) {
                 std::string way = here.way + char(code);
@@ -201,7 +210,7 @@ std::vector<Way> along(const Pass &pass, const std::vector<Way> &starts)
                     way += c;
                     blocks &= quint8(c) >= 128;
                 }
-                reach(at + 1, here.spaced && blocks, (at + 1) % COLS == 0, way);
+                reach(at + 1, here.spaced && blocks, (at + 1) % COLS == 0, way, here.tabs);
                 continue;
             }
             if (!code || code >= 128)
@@ -232,7 +241,7 @@ std::vector<Way> along(const Pass &pass, const std::vector<Way> &starts)
             for (int to : {n - 1, n, std::min(n, LOWEST)})
                 if (to > at) {
                     if (to - at < COLS)
-                        step(to, {23, to % COLS, 0}, 1);     // TAB
+                        step(to, {23, to % COLS, 0}, 1, -1, 1);      // TAB
                     if (to <= LOWEST)
                         step(to, {22, to / COLS, to % COLS}, -1, 0);         // AT
                 }
@@ -248,7 +257,7 @@ std::vector<Way> along(const Pass &pass, const std::vector<Way> &starts)
 // replaces it, so a tape can print the whole string again.
 std::string print_passes(const std::vector<Pass> &passes)
 {
-    std::vector<Way> ways{{0, true, false, ""}};
+    std::vector<Way> ways{{0, true, false, "", 0}};
     for (size_t n = 0; n < passes.size(); ++n) {
         if (n == 1)
             for (Way &w : ways)
@@ -262,20 +271,20 @@ std::string print_passes(const std::vector<Pass> &passes)
                 if (w.at <= first)
                     starts.push_back(w);
                 else if (w.at - first <= 3 && (w.at - 1) / COLS == first / COLS)
-                    starts.push_back({first, w.spaced, false, w.way + std::string(w.at - first, char(8))});
+                    starts.push_back({first, w.spaced, false, w.way + std::string(w.at - first, char(8)),
+                                      w.tabs});
                 for (int to : {first - 1, first}) {
                     to = std::min(to, LOWEST);
                     if (to >= 0)
                         starts.push_back({to, w.spaced, false,
-                                          w.way + char(22) + char(to / COLS) + char(to % COLS)});
+                                          w.way + char(22) + char(to / COLS) + char(to % COLS), w.tabs});
                 }
             }
             ways = starts;
         }
         ways = along(passes[n], ways);
     }
-    return std::min_element(ways.begin(), ways.end(), [](const Way &a, const Way &b) {
-        return a.way.size() < b.way.size(); })->way;
+    return std::min_element(ways.begin(), ways.end(), shorter)->way;
 }
 
 // Where squares hold more than one character, put any that spell a keyword at the front.
@@ -421,12 +430,23 @@ Bytes pack(const Text &text)
     return recent.get(text, [](const Text &t) { return Bytes::fromStdString(packed(t)); });
 }
 
-// The text that a PRINT string makes, or nothing if it holds something we never use.
-std::optional<Text> unpack(const Bytes &data)
+// The text that a PRINT string makes, or nothing if it holds something we never use. makers, if
+// there is one, gets a list for each square: where in the string the bytes that print there are.
+std::optional<Text> unpack(const Bytes &data, QList<QList<int>> *makers)
 {
     Text text = no_text();
-    int at = 0, i = 0;
+    int at = 0, i = 0, start = 0;
     bool over = false, spaced = true, both = false, bad = false;
+    if (makers)
+        *makers = QList<QList<int>>(SIZE);
+    auto made = [&](bool printed = true) {
+        if (!makers)
+            return;
+        if (!both)
+            (*makers)[at].clear();
+        if (printed)
+            (*makers)[at] << start;
+    };
     auto next = [&] {
         if (i < data.size())
             return u8(data, i++);
@@ -439,16 +459,20 @@ std::optional<Text> unpack(const Bytes &data)
                 bad = true;
                 return;
             }
-            if (c != ' ')
+            if (c != ' ') {
                 text[at] = printed_over(both ? text[at] : "", quint8(c));
-            else if (!both || text[at].empty())
+                made();
+            } else if (!both || text[at].empty()) {
                 text[at] = keep_space ? " " : "";
+                made(u8(data, start) != 6 && u8(data, start) != 23);     // the comma and TAB skip squares
+            }
             ++at;
             spaced = c == ' ';
             over = at % COLS == 0;
         }
     };
     while (i < data.size() && !bad) {
+        start = i;
         const int b = next(), column = at % COLS;
         if (b >= 32 && b < 128) {
             put(std::string(1, char(b)), false);
@@ -456,6 +480,7 @@ std::optional<Text> unpack(const Bytes &data)
             if (at >= SIZE)
                 return {};
             text[at] = printed_over(both ? text[at] : "", b);
+            made();
             over = ++at % COLS == 0;
         } else if (b >= 165) {
             put(spoken(b, spaced));
@@ -538,6 +563,27 @@ QList<Spelled> spelled(const Bytes &data)
         parts << Spelled{words, start, at};
     }
     return parts;
+}
+
+// Which parts of spelled(packed) print on which squares. Control codes go with the character
+// after them.
+QList<Printing> printing(const Bytes &packed)
+{
+    QList<QList<int>> makers;
+    unpack(packed, &makers);
+    QMap<int, Cells> squares;
+    for (int i = 0; i < SIZE; ++i)
+        for (int start : makers[i])
+            squares[start] << QPoint(i % COLS, i / COLS);
+    const QList<Spelled> parts = spelled(packed);
+    QList<Printing> groups;
+    int first = 0;
+    for (int n = 1; n <= parts.size(); ++n)
+        if (const int start = parts[n - 1].start; u8(packed, start) >= 32 || n == parts.size()) {
+            groups << Printing{first, n, squares.value(start)};
+            first = n;
+        }
+    return groups;
 }
 
 // ---------------------------------------------------------------- the steg: hidden in FLASH
@@ -632,6 +678,18 @@ std::pair<bool, bool> signs(const Attrs &attrs, int used, const QString &name)
     const int takes = 4 + 7 * int(name.size());
     const bool named = left >= takes;
     return {named, left >= (named ? takes : 4) + 13};
+}
+
+// How many squares are plotted, which is to say not solid, and two limits: the most there can be
+// without losing whatever still fits after the text, and the most if neither the name nor the
+// version matters.
+Plots plots(const Attrs &attrs, int used, const QString &name)
+{
+    const auto [named, signed_] = signs(attrs, used, name);
+    const int tail = signed_ || (named && !name.isEmpty()) ? 4 + 7 * int(name.size()) * named + 13 * signed_ : 0;
+    const int spare = SIZE - SPARE - 8 - 8 * used;
+    const int most = std::max(0, used ? spare : SIZE - SPARE);           // with no text, the length can go too
+    return {SIZE - int(solid_squares(attrs).size()), tail ? std::max(0, spare - tail) : most, most};
 }
 
 QString badge(const QString &version) { return version.isEmpty() ? "" : "v" + QString(version).remove('.'); }

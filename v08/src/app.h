@@ -72,6 +72,8 @@ public:
     const bool grid;
 
     void put(const Loaded &);
+    Loaded copy() const;                         // saving one won't make the other count as saved
+    bool unsaved() const { return !picture.same(document->saved); }
     int used() const { return int(pack(picture.text).size()); }
     bool overflows() const { return used() > room(picture.attrs); }
     QList<Layer> layers() const;                 // the ones that editing here works on
@@ -102,6 +104,7 @@ private:
     void draw_square(int i);
     App *app;
     std::vector<Look> looks;
+    std::optional<QRgb> closing;                 // of the line that closes the grid
     QImage image;
     Cells outlined;
     std::optional<QRect> band;
@@ -154,12 +157,23 @@ public:
     void select_all();
     void swap();
     void promote(Layer from);
+    void duplicate();
     void toggle_flash();
     void toggle_fullscreen();
     void set_tool(const QString &);
     void load_picture(const Loaded &);
 
     bool flashing() const { return screen->view == SHOW_FLASH; }
+
+    // what PEEK and the picture tell each other
+    struct Printed { std::optional<QPoint> caret; Picture picture; Cells squares; };
+    std::optional<Printed> printed;              // what PEEK has chosen, in Text mode
+    bool typing() const { return tool == "Text" && !flashing(); }
+    bool selecting() const { return tool == "Select" && !floating; }
+    Cells pointed() const;
+    void show_printed(const Cells &);
+    int chosen_by() const { return selection ? selection->made : 0; }
+
     void layout_all();
 
 protected:
@@ -173,16 +187,25 @@ protected:
 private:
     friend class Screen;
     friend struct Tester;
-    struct Selection { Screen *screen; Cells cells; };
+    struct Selection {
+        Screen *screen;
+        Cells cells;
+        int made = ++count;                      // no two are the same, even with the same squares
+        static inline int count = 0;
+    };
     struct Drag { QPoint start, last; std::shared_ptr<State> before; int button; bool flip; };
     struct Band { Screen *screen; QPoint from; Cells already; bool remove; };
-    struct Line { Box *row, *swap, *name, *count; };
+    struct Line { Box *row, *name, *count; };
+    enum Said { MESSAGE, TIP, PLACE };
 
     void build_menu();
     void build_top();
     void build_panel();
     void build_strip();
     void build_clip(int);
+    Box *clip_button(int n, const char *icon, const QString &tip, std::function<void()> what);
+    void say(const QString &, Said);
+    void show_place(QPoint, int attr);
     void fit_window();
     void set_text_size(int);
     QSize panel_size();
@@ -202,6 +225,10 @@ private:
     void step(QList<std::shared_ptr<State>> &from, QList<std::shared_ptr<State>> &to);
     void start_name();
     void finish_name();
+    void replace(Screen *, const Loaded &);
+    void take(int n);
+    void give(int n);
+    void empty(int n);
     void trade(Screen *);
     bool type_key(QKeyEvent *);
     void tool_changed();
@@ -219,21 +246,27 @@ private:
     void stretch(QPoint);
     void select(Screen *, const Cells &);
     static QString describe(const Cells &);
-    bool safe_to_discard();
+    bool safe_to_discard(int n = -1);
     std::optional<std::pair<Loaded, QString>> ask_picture(bool browse = false);
     std::pair<Loaded, QString> opened(const QString &path, Picture, const QString &message);
     bool write(const QString &path, const Bytes &);
     bool write_bin(Screen *, const QString &name, bool ask);
+    bool save_clip(int n);
     template <typename T> T *window(QPointer<QWidget> &kept);
 
     QWidget *body, *top, *panel, *row;
     QMenuBar *bar;
-    Box *status_bar, *strip, *full;
+    Box *status_bar, *where, *strip, *plotting, *full;
+    std::array<Box *, 6> places;                 // where the mouse is, in columns so that it stays still
+    Said said = MESSAGE;                         // what kind of thing is in the status bar
+    QString was;                                 // and what was there before a tip
     std::array<Box *, 3> edges;
     std::array<Line, 3> lines;
     std::array<QMap<char, Box *>, 3> clip_buttons;
+    std::array<QList<Box *>, 3> clip_moves;
     Entry *name_box;
-    Box *signed_mark, *lost, *used_label, *signed_label, *free_label, *view_button, *clear_button;
+    Box *signed_mark, *lost, *used_label, *signed_label, *free_label, *slack_label, *view_button, *clear_button;
+    Box *plotted_label, *safe_label, *most_label;
     Box *ghost_tick, *words_tick, *flash_ghost_tick, *keep_tick;
     std::array<Box *, 2> layer_buttons;
     QMap<QString, Box *> tool_buttons;
@@ -247,6 +280,8 @@ private:
     QList<std::shared_ptr<State>> undo_stack, redo_stack;
     std::optional<Drag> drag;                    // a drawing stroke in progress, see press()
     std::shared_ptr<State> clicked;              // how things were before the last one
+    QList<QPoint> shape;                         // the squares of a line, rectangle or circle
+    std::pair<std::shared_ptr<State>, int> drawn;            // how things were before it, and its selection
     std::optional<Band> band;                    // a selection drag in progress, see press()
     std::optional<Selection> selection;
     std::optional<Clip> clip;

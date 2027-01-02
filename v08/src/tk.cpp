@@ -81,6 +81,11 @@ const QMap<QString, QList<Piece>> &icons()
                       {add, {{4.4, 7.8}, {19.6, 7.8}, {18.2, 23}, {5.8, 23}}}, {cut, rect(8.2, 10.6, 9.8, 20.4)},
                       {cut, rect(11.2, 10.6, 12.8, 20.4)}, {cut, rect(14.2, 10.6, 15.8, 20.4)}};
         i["load"] = {{add, {{1, 4}, {9, 4}, {11.4, 6.8}, {22, 6.8}, {22, 21}, {1, 21}}}, {cut, rect(1, 9.4, 22, 10.8)}};
+        i["left"] = {{add, {{1, 12}, {12, 2}, {12, 22}}}, {add, rect(11, 8.6, 23, 15.4)}};
+        i["right"] = {{add, {{23, 12}, {12, 2}, {12, 22}}}, {add, rect(1, 8.6, 13, 15.4)}};
+        i["swap"] = {{add, {{0, 12}, {8.4, 3}, {8.4, 21}}}, {add, {{24, 12}, {15.6, 3}, {15.6, 21}}},
+                     {add, rect(7, 9, 17, 15)}};
+        i["remove"] = {{add, bar(4, 4, 20, 20, 5.4)}, {add, bar(20, 4, 4, 20, 5.4)}};
         return i;
     }();
     return all;
@@ -353,6 +358,15 @@ void Box::paintEvent(QPaintEvent *)
     } else {
         p.fillRect(rect(), inside);
     }
+    if (chief) {
+        p.setPen(QColor(0x9e, 0x9e, 0x9e));
+        p.drawRect(rect().adjusted(0, 0, -1, -1));
+    }
+    if (ready)                                   // dots round the inside
+        for (int y = 2; y < height() - 2; ++y)
+            for (int x = 2; x < width() - 2; ++x)
+                if ((x == 2 || y == 2 || x == width() - 3 || y == height() - 3) && (x + y) % 2)
+                    p.fillRect(x, y, 1, 1, Qt::white);
     if (kind == Plain)
         return;
     const int lines = 1 + int(words.count('\n'));

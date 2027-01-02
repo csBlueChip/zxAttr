@@ -1,6 +1,63 @@
 zxattr - HISTORY
 ================
 
+0.8.18   2 January 2027
+
+    - Has everything that v07 has up to 0.7.18, listed below.
+    - PEEK's text sits a little higher in its boxes, as it does in v07.
+
+
+0.7.18   2 January 2027
+
+    - PEEK marks what prints on the squares you have selected. With the Select
+      tool, choosing something in PEEK selects its squares.
+    - Bug fix: RUN FLASH showed the last line of the grid, on the right and at
+      the bottom. It stood out next to text.
+
+
+0.7.17   2 January 2027
+
+    - A line, rectangle or circle is selected once you have drawn it.
+    - Ctrl+D copies the selection to the other layer.
+    - Bug fix: on Windows the menus kept flashing, and zxattr was busy when
+      nothing was happening. It started in 0.7.13.
+
+
+0.7.16   2 January 2027
+
+    - The Text window has the block graphics beside the keypad, laid out as
+      shapes. BlueChip's design. Its bottom line says which CHR$ you are on.
+    - Every button says what it does in the bottom line, in yellow. The message
+      that was there comes back afterwards.
+    - Leave the mouse on a tool to see what Ctrl, Shift and so on do with it.
+    - The row, column and colours in the bottom line stay in one place.
+
+
+0.7.15   2 January 2027
+
+    - A line at the bottom left says how many squares are plotted, and how many
+      can be without losing the name or version, or any text.
+    - The steg line shows the slack: solid squares that can't make a byte.
+    - "Some text will be lost" has moved to the top line.
+    - PEEK is big enough for anything, and always the same size.
+    - AT is used instead of TAB unless TAB is shorter. Text takes no more or
+      less room than before.
+    - STEG.txt added. It explains everything that is hidden in a picture.
+
+
+0.7.14   2 January 2027
+
+    - Buttons on the left of each clipboard: copy it to the main picture, swap
+      them, copy the main picture to it, or empty it. The <-> button has gone.
+    - The row and column under the mouse light up on the clipboards too.
+    - A clipboard's save button goes red if it isn't saved, and its name and
+      numbers go bright red if it has too much text. Closing the program, or
+      replacing a clipboard, warns you about what isn't saved.
+    - If you change a picture's name, Save asks for a new file.
+    - With the Text tool, PEEK marks what prints on the caret's square, and
+      clicking in PEEK shows what it prints on the picture.
+
+
 0.8.13   2 January 2027
 
     - Written again in C++ with Qt, to run faster. There is no DOS window.

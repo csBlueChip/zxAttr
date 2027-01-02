@@ -67,13 +67,18 @@ DRAWING
   Black is the same either way, so painting black never changes BRIGHT.
 
   The three small screens on the right are clipboards. Select, copy and
-  paste between them and the picture. They are not saved with the picture,
-  and closing the program does not warn you about them.
+  paste between them and the picture. They are not saved with the picture. The
+  disk button on one goes red when it holds something you haven't saved, and
+  zxattr warns you before it closes.
 
   Under each one is its name, the version of zxattr that saved it, and how much
-  text is hidden in it. The edge round it is its border colour. The <-> button
-  swaps the whole thing with the main picture: colours, text, name and border.
-  The # button draws a grid over it.
+  text is hidden in it. They go bright red if there is too much text. The edge
+  round it is its border colour. The # button draws a grid over it.
+
+  The arrows on its left copy it to the main picture, swap the two, or copy the
+  main picture to it. That is the whole thing: colours, text, name, border, and
+  which file it came from. The X empties it. All but the swap ask before they
+  replace anything that hasn't been saved. Undo works on all four.
 
   Hold Shift to fill a Rectangle or a Circle. You can press it or let go of it
   at any time while you drag. A square box makes a circle, and any other shape
@@ -83,7 +88,10 @@ DRAWING
   removes their text. It does that even if the text is hidden. CLS does it to
   the whole picture. It asks first, and Undo brings it all back.
 
-  The LIST button, or F1, lists every key and mouse command. So does KEYS.txt.
+  Point at any button and the bottom line says what it does, in yellow. Leave
+  the mouse on a tool for half a second, and a small box lists what Ctrl, Shift
+  and the other keys do with it. The LIST button, or F1, lists every key and
+  mouse command. So does KEYS.txt.
 
 
 SELECTING, MOVING AND PASTING
@@ -124,6 +132,13 @@ SELECTING, MOVING AND PASTING
 
   Pasting never changes a picture's border, name or version.
 
+  A line, rectangle or circle is selected as soon as you have drawn it, so you
+  can move it or copy it straight away. Drawing another one selects that
+  instead.
+
+  Ctrl+D copies the colours you selected to the other layer, and shows it. The
+  copy is still selected, so the arrow keys will move it.
+
   W swaps ink and paper. PgUp moves the paper you selected up to the ink, and
   PgDn moves ink down to the paper. Text stays on the ink.
 
@@ -132,7 +147,8 @@ TEXT
 
   Press T and click a square. A Text window opens. Type, or pick from it: every
   character, the 2x2 block graphics, and all the keywords. Right-click removes
-  a character. To turn a letter inside out, select it and press W.
+  a character. To turn a letter inside out, select it and press W. The bottom
+  line of the Text window says which CHR$ the mouse is on.
 
   Hold Alt to print over what is in a square instead of replacing it, as OVER 1
   does: dots that are on in both go off. Alt + ' over an e makes an accent, and
@@ -154,15 +170,25 @@ TEXT
 
   The line at the bottom right of the border shows how full it is, in bytes:
 
-      Used 36  Available 87 | 93
+      Used 36  Available 87 | 93  Slack 7
 
-  The last number is the most text there is room for. The one before it is how
-  much still leaves room for the picture's name and version: see THE NAME. It
-  goes red when either of them won't fit.
+  The second number in the box is the most text there is room for. The first
+  is how much still leaves room for the picture's name and version: see THE
+  NAME. It goes red when either of them won't fit. Slack is how many solid
+  squares are left over, too few to make another byte.
+
+  The line at the bottom left is the other way round. It counts the squares you
+  have plotted, which is every one that isn't solid:
+
+      Plotted 196  Available 550 | 595
+
+  The second number is the most you can plot and still keep all of the text.
+  The first is the most you can plot without losing the name or the version,
+  if they still fit. They go red in the same way.
 
   Used goes red when it reaches the last number. You can go on typing, but it
-  flashes, and says that some text will be lost. If you save it like that, the
-  end of the text is cut off the file, but not off the screen.
+  flashes, and the top line says that some text will be lost. If you save it
+  like that, the end of the text is cut off the file, but not off the screen.
 
   If the last number is less than 0, that is how many more solid squares the
   picture needs before it can be saved at all.
@@ -201,7 +227,7 @@ PEEK
 
   That is the flag, the border, the length of the text, the text, the length of
   the name, the name, and the version. The last number is how many solid
-  squares the picture has. LOADER.txt explains all of it.
+  squares the picture has. STEG.txt explains all of it.
 
   The box below has the same again. Strings and the length of the text are in
   hex, and everything else is in binary:
@@ -213,6 +239,17 @@ PEEK
 
   Click on part of it in either box, or move there with the arrow keys, and the
   other shows where it is. You can select and copy from both.
+
+  With the Text tool it works on the picture as well. PEEK marks everything
+  that prints on the caret's square: the character or keyword, the control
+  codes that put it there, and anything printed over it with OVER. And when you
+  click in PEEK, the caret goes to the square that it prints on. If there are
+  several, they are all outlined, and the caret is on the first.
+
+  A selection on the picture works in the same way: PEEK marks everything that
+  prints on any of its squares. With the Select tool, choosing something in
+  PEEK selects the squares that it prints on. Ctrl+A in PEEK selects all of
+  the text.
 
 
 FILES
@@ -284,8 +321,9 @@ EXPORTING
   lost. A .gif always shows all of it.
 
   SAVE does the .bin on its own, and goes back to the same file each time.
-  Shift-click it, or right-click, to choose another. Exporting a .bin counts as
-  saving too.
+  Shift-click it, or right-click, to choose another. It asks for a file too if
+  you have changed the picture's name since you opened or saved it. Exporting a
+  .bin counts as saving.
 
 
 THE RULE: FIVE SOLID SQUARES
@@ -447,6 +485,7 @@ WHAT IS IN THIS FOLDER
   KEYS.txt                keys and mouse commands
   INPUT.txt               the keys on a tape, on one page 32 columns wide
   LOADER.txt              how the tapes work, step by step
+  STEG.txt                what is hidden in a picture, bit by bit
   library.asm             the demo program's machine code, with comments. Every
                           routine can be lifted out and used somewhere else
   TRICKS.txt              all the tricks they use, in one list

@@ -11,7 +11,8 @@
 
 inline const QColor BG(0x26, 0x26, 0x2b), FG(0xe8, 0xe8, 0xea), GRID(0x3a, 0x3a, 0x40), BUTTON(0x3a, 0x3a, 0x42),
     BLUE(0x2f, 0x6f, 0xd0), GREEN(0x23, 0x8a, 0x43), ACCENT(0xff, 0x9d, 0x2e), WARN(0xff, 0x5a, 0x4d),
-    DARK(0x18, 0x18, 0x1b), GREY(0x9a, 0x9a, 0xa2), PRESSED(0x4a, 0x4a, 0x54), FADED(0x77, 0x77, 0x7f);
+    DARK(0x18, 0x18, 0x1b), GREY(0x9a, 0x9a, 0xa2), PRESSED(0x4a, 0x4a, 0x54), FADED(0x77, 0x77, 0x7f),
+    RED(0xc0, 0x20, 0x20), YELLOW(0xff, 0xff, 0);
 
 int even_round(double);                          // halves go to the even number, as in Python
 inline QColor colour(int index) { return QColor::fromRgb(rgb(index)); }
@@ -61,6 +62,7 @@ public:
     int padx = 1, pady = 1, border, ring;
     Qt::Alignment anchor = Qt::AlignCenter;
     bool on = false;                             // for a Toggle, Tick or Dot
+    bool ready = false, chief = false;           // a Button that Enter will press, and the default one
     int repeat = 0;                              // a Button held down repeats, after 300 ms
     Mouse pressed, doubled;
     std::function<void()> clicked, entered, left;

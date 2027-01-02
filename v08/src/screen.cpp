@@ -56,6 +56,8 @@ void Screen::put(const Loaded &l)
     document = l.document ? l.document : std::make_shared<Document>(Document{picture, ""});
 }
 
+Loaded Screen::copy() const { return {picture, std::make_shared<Document>(*document)}; }
+
 QList<Layer> Screen::layers() const
 {
     return view == SHOW_FLASH ? QList<Layer>{PAPER, INK} : QList<Layer>{Layer(view)};
@@ -92,6 +94,12 @@ void Screen::draw(const Attrs &attrs, const Text &shown_text, Layer phase)
     const Layer layer = flashing ? phase : Layer(view);
     const Text text = words ? respaced(shown_text) : no_text();
     const bool dots = ghosts();
+    // the grid needs one more line on the right and at the bottom. It can't be left out of the image
+    // while it flashes, so it hides in the border
+    const QRgb end = flashing ? rgb(picture.border) : GRID.rgb();
+    if (grid && closing != end)
+        looks.assign(SIZE, Look());
+    closing = end;
     for (int i = 0; i < SIZE; ++i) {
         const int a = attrs[i];
         Look look;
@@ -135,9 +143,9 @@ void Screen::draw_square(int i)
         fill(x, y, cell + (col == COLS - 1), 1, edge);
         fill(x, y, 1, cell + (line == ROWS - 1), edge);
         if (col == COLS - 1)
-            fill(x + cell, y, 1, cell + (line == ROWS - 1), edge);
+            fill(x + cell, y, 1, cell + (line == ROWS - 1), *closing);
         if (line == ROWS - 1)
-            fill(x, y + cell, cell + (col == COLS - 1), 1, edge);
+            fill(x, y + cell, cell + (col == COLS - 1), 1, *closing);
     }
     const int size = cell - inset;
     if (!look.letter.empty()) {
@@ -163,7 +171,7 @@ void Screen::outline(const Cells &cells)
 
 void Screen::show_cross(std::optional<QPoint> to)
 {
-    if (!grid || view == SHOW_FLASH || (to && !on_screen(*to)))
+    if (view == SHOW_FLASH || (to && !on_screen(*to)))
         to.reset();
     if (to != cross_at) {
         cross_at = to;
@@ -249,14 +257,24 @@ void Screen::paintEvent(QPaintEvent *)
     auto real = [this](const QLine &l) {
         return QLine(left + l.x1() * cell, top + l.y1() * cell, left + l.x2() * cell, top + l.y2() * cell); };
 
+    if (squared) {
+        for (int x = 0; x <= COLS; ++x)
+            p.fillRect(left + std::min(x * cell, width() - 1), top, 1, ROWS * cell, GRID);
+        for (int y = 0; y <= ROWS; ++y)
+            p.fillRect(left, top + std::min(y * cell, height() - 1), COLS * cell, 1, GRID);
+    }
     // light the grid lines either side of the mouse's column and row, in pieces one cell long so
     // that each can suit the colours next to it
     if (cross_at) {
-        auto seen = [&](int x, int y) { return on_screen({x, y}) ? rgb(looks[at({x, y})].main) : outside.rgb(); };
+        const QRgb round = rgb(picture.border);
+        auto seen = [&](int x, int y) { return on_screen({x, y}) ? rgb(looks[at({x, y})].main) : round; };
         auto piece = [&](const QLine &l, QRgb a, QRgb b) {
             const auto [c, t] = cross_look(a, b);
-            const int wide = t == 1 ? 1 : std::max(t, cell * t / 20);
-            p.fillRect(thick(real(l), wide), c);
+            // a clipboard's squares are too small for thick ones
+            const int wide = t == 1 || !grid ? 1 : std::max(t, cell * t / 20);
+            const QLine r = real(l);
+            const int x = width() - 1, y = height() - 1;
+            p.fillRect(thick({std::min(r.x1(), x), std::min(r.y1(), y), std::min(r.x2(), x), std::min(r.y2(), y)}, wide), c);
         };
         for (int x : {cross_at->x(), cross_at->x() + 1})
             for (int y = 0; y < ROWS; ++y)
@@ -264,12 +282,6 @@ void Screen::paintEvent(QPaintEvent *)
         for (int y : {cross_at->y(), cross_at->y() + 1})
             for (int x = 0; x < COLS; ++x)
                 piece({x, y, x + 1, y}, seen(x, y - 1), seen(x, y));
-    }
-    if (squared) {
-        for (int x = 0; x <= COLS; ++x)
-            p.fillRect(left + std::min(x * cell, width() - 1), top, 1, ROWS * cell, GRID);
-        for (int y = 0; y <= ROWS; ++y)
-            p.fillRect(left, top + std::min(y * cell, height() - 1), COLS * cell, 1, GRID);
     }
     if (band) {
         p.setPen(Qt::white);

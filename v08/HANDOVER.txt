@@ -9,16 +9,17 @@ new session with Claude. It should be all you need besides this repo:
 v07 is the main version. Every change is made there first, and v08 only gets
 them when BlueChip asks. This file is updated with each release of v07.
 
-    v08 is at        0.8.13, which is v07's 0.7.13 in C++
-    v07 is at        0.7.14
-    Still to port    0.7.14
+    v08 is at        0.8.18, which is v07's 0.7.18 in C++
+    v07 is at        0.7.18
+    Still to port    nothing
 
 
 HOW TO USE THIS FILE
 
   1. Read RULES, WHAT IS WHERE and THINGS TO WATCH FOR.
   2. Port each release in TO PORT, oldest first. Its notes say what changed and
-     where it goes. The exact changes to zxattr.py are in PATCHES, at the end.
+     where it goes. The exact changes to zxattr.py are in PATCHES, near the
+     end.
   3. Copy the same changes to KEYS.txt, README.txt and HISTORY.txt.
   4. Set the version to 0.8.NN, where 0.7.NN is the release you have ported. It
      is in src/zx.h, CMakeLists.txt and HISTORY.txt.
@@ -64,7 +65,8 @@ WHAT IS WHERE
     app      App, except for the windows it opens. Clip, Piece, Document
     screen   Screen: drawing, the grid, the lit row and column, the outline
     others   Palette (Text), Views, Preview, MergeWindow, ExportWindow,
-             HelpWindow (LIST), PeekWindow, TapeBrowser (CAT)
+             HelpWindow (LIST), PeekWindow, TapeBrowser (CAT), Popup (the
+             tools' boxes) and choose (the question when it closes)
     ask      message boxes, file dialogs, and measuring and drawing text. The
              only file that includes windows.h
     main     starts it
@@ -75,6 +77,10 @@ WHAT IS WHERE
   screen.ghost, .words          the same, as plain bools
   self.viewing                  App::flashing()
   self.state(), commit(before)  the same. State is an array of four Loaded
+  a Screen and its number       take, give, empty and safe_to_discard only get
+                                the number, from 0. -1 is the main picture
+  self.status.set, say          App::set_status, say
+  "a is b", for selections      Selection::made, a different number for each
   attrs (bytearray)             Attrs, a list of quint8
   text (a number per square)    Text: a std::string per square. "" is nothing,
                                 " " is a keyword's space, and characters
@@ -99,6 +105,8 @@ THINGS TO WATCH FOR
   - The files are called others.* because windows.h is taken.
   - Things only change in refresh(). Nothing draws itself from a key or a
     click.
+  - Qt puts a line with a fixed height lower than Tk does. See write_in() in
+    others.cpp.
   - A dialog in a test would wait for ever. Set ask::tester to answer instead.
 
 
@@ -133,6 +141,15 @@ BUILDING
   WcsCreateIccProfile in it. Don't ship that.
 
 
+KNOWN DIFFERENCES
+
+  - On Windows, v07 0.7.18 measures the RUN FLASH button before it has its
+    picture, so it takes the panel to be much too wide. The window can't be
+    made narrower than about 1300 pixels, and the text in the panel isn't
+    always the best size. v08 doesn't do this. dump.py gets round it, so that
+    the two can be compared.
+
+
 THE TESTS
 
   They are packed at the end of this file. To unpack them:
@@ -146,6 +163,8 @@ THE TESTS
     e2e.py, files.cpp  opening, saving, exporting, merging and browsing, then
                        comparing every file, message and title
     cmp.py, core.cpp   every kind of file, and damaged tapes. It is slow
+    live.cpp           v08 only. Works PEEK, the popups, the question and the
+                       Text window with real clicks and keys
     dump.py, shots.cpp photograph and measure every window. Run both on Wine.
                        They write go_NAME and wait: take a picture of the
                        screen as NAME.png, then delete go_NAME
@@ -163,1118 +182,400 @@ THE TESTS
   release it matches. If v07 is ahead of that, take the newer patches back off
   a copy of zxattr.py, newest first, and use the copy's folder as ZXPY:
 
-    sed -n '/^BEGIN PATCH 0.7.14/,/^END PATCH 0.7.14/p' v08/HANDOVER.txt \
+    sed -n '/^BEGIN PATCH 0.7.NN/,/^END PATCH 0.7.NN/p' v08/HANDOVER.txt \
         | sed '1d;$d' | tr -d '\r' | patch -R copy/zxattr.py
 
   When you port something, add it to fz.py and acts.cpp, so that both programs
   do it and it is compared.
 
 
-TO PORT: 0.7.14
-
-  1. Buttons on the left of each clipboard
-
-     Four small icon buttons, top to bottom: left, swap, right, remove. They
-     are the same size as the ones on the right. The "<->" label under the
-     clipboard has gone, so its name has more room.
-
-       take(n, s)     copies the clipboard to the main picture. Asks first if
-                      the main picture isn't saved
-       trade(s)       swaps them. No change, and it doesn't ask
-       give(n, s)     copies the main picture to the clipboard. Asks first if
-                      that isn't saved
-       empty(n, s)    a blank picture, as NEW makes. Asks in the same way
-
-     LOAD on a clipboard asks too, before it opens the file dialog. Asking is
-     safe_to_discard(), which now takes a clipboard: "Save changes to clipboard
-     2 (Rose)?" Yes saves it, and No goes on.
-
-     Each is one step to undo. A copy takes everything: squares, text, border,
-     name, version, and where it was saved. Give it its own Document, or saving
-     one would make the other look saved. Afterwards the status bar says
-     "Copied clipboard 1 to the main picture", "Copied the main picture to
-     clipboard 1" or "Emptied clipboard 1".
-
-     C++: four icons in tk.cpp. In app.cpp: build_clip (take Line::swap out),
-     trade, safe_to_discard, and arrange. clip_sizes: the column is now
-     COLS * small + 2 * button + 4 * pad, and the clipboard starts at
-     w - column + button + 2 * pad. The space for a name is the line's width,
-     less 8 and the counter.
-
-  2. The row and column under the mouse light up on clipboards
-
-     As on the main picture, but always one pixel thick, because the squares
-     are so small. Lines on the right and bottom edges move in by a pixel so
-     that they show. They go over the grid. The colour outside is the
-     clipboard's own border. None while it flashes.
-
-     C++: Screen::show_cross stops if there is no grid: take that out. Then the
-     drawing of it in screen.cpp.
-
-  3. Unsaved clipboards
-
-     The S button's background is RED (#c02020) when the picture is not the
-     same as its document's saved one. Use one function, Screen.unsaved(), for
-     that, the title's "*" and safe_to_discard().
-
-     Closing the program asks about the main picture as before. Then, if any
-     clipboard is unsaved, a small window says "Unsaved Data in Clipboards"
-     with [Stay] [Exit]. Stay is the default: Return, Esc and closing it all
-     stay. The left and right arrows move between the two. See choose().
-
-     C++: refresh() and closeEvent(). The window belongs in others.cpp, and
-     ask::tester should be able to answer it.
-
-  4. Too much text on a clipboard
-
-     Its name and counter both go BRIGHT red, #ff0000, on the usual background.
-     When it is exactly full, only the counter changes, to WARN, as before.
-
-     C++: refresh().
-
-  5. Save after changing the name
-
-     If the picture's name is not the one it had when it was opened or saved
-     (the name in its document's saved picture), Save works like Save as. Undo
-     the change and Save goes back to the same file.
-
-     C++: App::save().
-
-  6. PEEK and the caret
-
-     Only with the Text tool, and not while it flashes: see typing().
-
-     PEEK marks everything that prints on the caret's square. Control codes
-     count as part of the character after them, so for {AT 3,3}AB, A marks
-     "{AT 3,3}A" and B marks "B". If characters are printed over each other,
-     all of them are marked. Any square of a keyword marks all of it.
-
-     Choosing something in PEEK marks it in the same way, outlines every square
-     that it prints on, and puts the caret on the first of them, reading across
-     then down. ENTER's column follows. Choosing something that isn't text,
-     like the border, leaves the caret alone. The outline goes back to one
-     square as soon as the caret or the picture changes.
-
-     unpack() can now say which bytes print on each square: see makers. If
-     something is printed there again without OVER, only the last one counts. A
-     typed space counts. TAB and the comma don't. printing() turns that into
-     groups of parts. In PEEK the text's parts come after three others: the
-     flag, the border and the length.
-
-     PEEK keeps up through follow(), which draw_outlines() calls. In PEEK, only
-     letting go of a key that moves the cursor, or Ctrl+A, counts as choosing:
-     letting go of Alt must not.
-
-     C++: zx.cpp (unpack, and a new printing), PeekWindow in others.cpp (mark,
-     show_picture), and draw_outlines and move_on in app.cpp.
-
-  7. Words: KEYS.txt, README.txt and HISTORY.txt. Use v07's, and keep v08's own
-     parts: RUNNING IT, BUILDING IT and WHAT IS IN THIS FOLDER in the README,
-     and "THE PROGRAM (zxattr)" in the keys.
-
-
 PORTED
 
-  0.7.13 and everything before it.
-
-
-PATCHES
-
-  Changes to v07/zxattr.py, as diff -u makes them.
-
-BEGIN PATCH 0.7.14
---- a/v07/zxattr.py
-+++ b/v07/zxattr.py
-@@ -1,4 +1,4 @@
--"""zxattr 0.7.06 - draw ZX Spectrum pictures using attributes, and a little text.
-+"""zxattr - draw ZX Spectrum pictures using attributes, and a little text.
- 
- Run:  python zxattr.py      (Python 3.8+, standard library only)
- 
-@@ -9,7 +9,6 @@
- import itertools
- import math
- import operator
--import operator
- import os
- import re
- import struct
-@@ -19,7 +18,7 @@
- import zlib
- from tkinter import filedialog, font, messagebox, ttk
- 
--VERSION = "0.7.13"
-+VERSION = "0.7.14"
- COLS, ROWS = 32, 24
- SIZE = COLS * ROWS
- FLASH, BRIGHT = 0x80, 0x40
-@@ -323,27 +322,36 @@
-     return string
- 
- 
--def unpack(data):
--    """The text that a PRINT string makes, or None if it holds something we never use."""
--    text, at, over, spaced, both = [0] * SIZE, 0, False, True, 0
--    data = iter(data)
-+def unpack(data, makers=None):
-+    """The text that a PRINT string makes, or None if it holds something we never use. makers can
-+    be a list of SIZE empty lists: each gets where in the string the bytes that print on that
-+    square are."""
-+    text, at, over, spaced, both, total = [0] * SIZE, 0, False, True, 0, len(data)
-+    data, start = iter(data), 0
-+
-+    def made(printed=True):
-+        if makers is not None:
-+            makers[at] = makers[at] * both + [start] * printed
- 
-     def put(words, space=32):
-         nonlocal at, over, spaced
-         for c in words:
-             if c != " ":
-                 text[at] = printed_over(text[at] * both, ord(c))
-+                made()
-             elif not both or not text[at]:
-                 text[at] = space
-+                made(b not in (6, 23))       # the comma and TAB skip squares
-             at, spaced = at + 1, c == " "
-             over = at % COLS == 0
-     try:
-         for b in data:
--            column = at % COLS
-+            start, column = total - operator.length_hint(data) - 1, at % COLS
-             if 32 <= b < 128:
-                 put(chr(b), 0)
-             elif 128 <= b < 144:
-                 text[at] = printed_over(text[at] * both, b)
-+                made()
-                 at += 1
-                 over = at % COLS == 0
-             elif b >= 165:
-@@ -1687,7 +1695,7 @@
-          ("Text", "t", "text"))
- BG, FG, GRID = "#26262b", "#e8e8ea", "#3a3a40"
- RGB = {colour: bytes(int(colour[i:i + 2], 16) for i in (1, 3, 5)) for colour in (*HEX, GRID)}
--BUTTON, BLUE, GREEN, ACCENT = "#3a3a42", "#2f6fd0", "#238a43", "#ff9d2e"
-+BUTTON, BLUE, GREEN, RED, ACCENT = "#3a3a42", "#2f6fd0", "#238a43", "#c02020", "#ff9d2e"
- WARN, DARK, GREY = "#ff5a4d", "#18181b", "#9a9aa2"
- LOST = "Some text will be lost"
- PEEK_COLOURS = {"bits0": HEX[10], "bits1": HEX[3], "control": HEX[13], "keyword": HEX[11],
-@@ -1757,6 +1765,11 @@
-               ("-", rect(14.2, 10.6, 15.8, 20.4))],
-     "load": [("+", [(1, 4), (9, 4), (11.4, 6.8), (22, 6.8), (22, 21), (1, 21)]),
-              ("-", rect(1, 9.4, 22, 10.8))],
-+    "left": [("+", [(1, 12), (12, 2), (12, 22)]), ("+", rect(11, 8.6, 23, 15.4))],
-+    "right": [("+", [(23, 12), (12, 2), (12, 22)]), ("+", rect(1, 8.6, 13, 15.4))],
-+    "swap": [("+", [(0, 12), (8.4, 3), (8.4, 21)]), ("+", [(24, 12), (15.6, 3), (15.6, 21)]),
-+             ("+", rect(7, 9, 17, 15))],
-+    "remove": [("+", bar(4, 4, 20, 20, 5.4)), ("+", bar(20, 4, 4, 20, 5.4))],
- }
- 
- 
-@@ -2091,6 +2104,21 @@
-     return parts
- 
- 
-+def printing(packed):
-+    """Which parts of spelled(packed) print on which squares: [(first part, one past the last,
-+    squares)]. Control codes go with the character after them."""
-+    makers, squares, parts, groups, first = [[] for _ in range(SIZE)], {}, spelled(packed), [], 0
-+    unpack(packed, makers)
-+    for i, starts in enumerate(makers):
-+        for start in starts:
-+            squares.setdefault(start, set()).add((i % COLS, i // COLS))
-+    for n, (_words, start, _end) in enumerate(parts, 1):
-+        if packed[start] >= 32 or n == len(parts):
-+            groups.append((first, n, squares.get(start, set())))
-+            first = n
-+    return groups
-+
-+
- def spell(name):
-     return "".join(words for words, _, _ in spelled(name.rstrip(b" ")))
- 
-@@ -2685,7 +2713,7 @@
-             tk.Label(self.files, text="Nothing ticked", **{**look, "fg": "#77777f"}).pack(fill="x")
-         loses = self.loses()
-         self.make.config(state="normal" if self.wanted() else "disabled",
--                         bg="#c02020" if loses else BLUE)
-+                         bg=RED if loses else BLUE)
-         self.warned.config(image=self.warning if loses else "")
-         self.preview.show()
- 
-@@ -2826,19 +2854,22 @@
- 
- Mouse, elsewhere
-   Name box                     the picture's name. Enter or Esc when done
--  <-> under a clipboard        swap it with the main picture
-   Left / right-click a colour  set the L / R colour and its brightness
-   Left-click a border colour   set the border
-   CLS                          empty the picture, after asking
-   Drag on a clipboard          select, whichever tool is active. Ctrl and
-                                Shift work there too
--  Clipboard buttons            pen nib    ink
-+  Clipboard buttons, left      left       copy it to the main picture
-+                               both ways  swap it with the main picture
-+                               right      copy the main picture to it
-+                               X          empty it
-+  Clipboard buttons, right     pen nib    ink
-                                page       paper
-                                ghost      dots of the other layer
-                                T          text on/off
-                                #          grid on/off
-                                lightning  flash
--                               disk       save (.bin)
-+                               disk       save (.bin). Red: not saved yet
-                                folder     load (.bin, .tap, .tzx)
- 
- Moving a selection, or something being pasted
-@@ -2886,7 +2917,8 @@
-   PgUp                         move the selected paper up to the ink
-   PgDn                         move the selected ink down to the paper
-   Ctrl + Z / Y                 undo / redo
--  Ctrl + N / O / S             new / open / save
-+  Ctrl + N / O / S             new / open / save. If you have changed the
-+                               picture's name, save asks for a file
-   Ctrl + Shift + S             save as
-   Ctrl + E                     export
- 
-@@ -2915,7 +2947,9 @@
- 
- THE PEEK WINDOW
- 
--  Click, or arrow keys         mark the same place in the other box
-+  Click, or arrow keys         mark the same place in the other box. With the
-+                               Text tool, mark what it prints on the picture
-+                               too. The caret there marks it here
-   Ctrl + A / C                 select everything / copy
-   Esc                          close
- 
-@@ -2931,11 +2965,14 @@
- """
- 
- 
-+MOVES = ("Left", "Right", "Up", "Down", "Home", "End", "Prior", "Next")
-+
-+
- def read_only(box):
-     """Let the cursor move, and things be selected and copied, but nothing changed."""
-     def key(event):
--        moving = event.keysym in ("Left", "Right", "Up", "Down", "Home", "End", "Prior", "Next")
--        if not moving and not (event.state & 4 and event.keysym.lower() in ("a", "c", "insert")):
-+        if event.keysym not in MOVES and not (
-+                event.state & 4 and event.keysym.lower() in ("a", "c", "insert")):
-             return "break"
-         if event.state & 4 and event.keysym.lower() == "a":
-             box.tag_add("sel", "1.0", "end-1c")
-@@ -2977,7 +3014,7 @@
-     def __init__(self, app):
-         super().__init__(app.root, bg=BG, padx=12, pady=10)
-         self.title("PEEK")
--        self.app, self.shown = app, None
-+        self.app, self.shown, self.followed = app, None, None
-         self.fixed = font.nametofont("TkFixedFont").copy()
-         self.fixed.config(size=-max(13, -app.font.cget("size") + 2), weight="bold")
-         look = dict(width=72, font=self.fixed, bg=DARK, fg=FG, relief="flat", padx=8, pady=6,
-@@ -2995,10 +3032,10 @@
-             box.tag_raise("sel")
-             read_only(box)
-             for event in ("<KeyRelease>", "<ButtonRelease-1>", "<B1-Motion>", "<Button-1>"):
--                box.bind(event, lambda _e, b=box: self.after_idle(self.mark, b), add=True)
-+                box.bind(event, lambda e, b=box: self.moved(e, b), add=True)
-         self.lost.pack(anchor="w", pady=(8, 0))
-         self.bind("<Escape>", lambda _e: self.destroy())
--        self.show()
-+        self.follow()
-         self.words.focus_set()
- 
-     def show(self):
-@@ -3018,30 +3055,60 @@
-                 self.places.append((at, at + len(words), across, across + len(same)))
-                 across += len(same)
-             at += len(words)
-+        # each group of parts that prints something: their numbers in places, and the squares.
-+        # The flag, the border and the length come before the text
-+        self.groups = [(range(first + 3, last + 3), squares) for first, last, squares in printing(
-+            pack(trimmed(attrs, text)))] if len(self.places) > 3 else []
-         for box in (self.words, self.hexes):
-             box.mark_set("insert", "1.0")
-         self.lost.config(image=self.warning if self.app.main.overflows() else "")
- 
-+    def moved(self, event, box):
-+        # letting go of Alt, say, has not chosen anything
-+        if event.type != tk.EventType.KeyRelease or event.keysym in MOVES or event.keysym in "aA":
-+            self.after_idle(self.mark, box)
-+
-     def mark(self, box):
--        """Find what is chosen in one box, and mark it in both."""
-+        """Find what is chosen in one box, and mark it in both. In Text mode, mark the squares
-+        that it prints on too, and the rest of what it takes to print there."""
-         def offset(index):
-             return len(box.get("1.0", index))
-         chosen = box.tag_ranges("sel")
-         first, last = map(offset, chosen) if chosen else (offset("insert"),) * 2
--        found = []
--        for place in self.places:
-+        found = set()
-+        for n, place in enumerate(self.places):
-             # the space after a part in hex counts as the part
-             start, end = (place[2], place[3] + 1) if box is self.hexes else place[:2]
-             if start <= first < end or first < end and start < last:
--                found.append(place)
--        for other in (self.words, self.hexes):
--            other.tag_remove("same", "1.0", "end")
--        for start, end, low, high in found:
-+                found.add(n)
-+        if self.app.typing():
-+            groups = [(parts, squares) for parts, squares in self.groups if found & set(parts)]
-+            found.update(*(parts for parts, _ in groups))
-+            self.app.show_printed(set().union(*(squares for _, squares in groups)))
-+        self.light(found)
-+
-+    def follow(self):
-+        """Keep up with the picture, and in Text mode with the caret: mark what prints there."""
-+        self.show()
-+        caret = self.app.caret if self.app.typing() else None
-+        now, before = (self.shown, caret, self.app.printed), self.followed
-+        self.followed = now
-+        if now == before or self.app.printed or not caret and not (before and before[1]):
-+            return
-+        for box in (self.words, self.hexes):
-+            box.tag_remove("sel", "1.0", "end")
-+        self.light(set().union(*(parts for parts, squares in self.groups if caret in squares)))
-+
-+    def light(self, found):
-+        for box in (self.words, self.hexes):
-+            box.tag_remove("same", "1.0", "end")
-+        places = [self.places[n] for n in sorted(found)]
-+        for start, end, low, high in places:
-             self.words.tag_add("same", "1.0+%dc" % start, "1.0+%dc" % end)
-             self.hexes.tag_add("same", "1.0+%dc" % low, "1.0+%dc" % high)
--        if found:
--            self.words.see("1.0+%dc" % found[0][0])
--            self.hexes.see("1.0+%dc" % found[0][2])
-+        if places:
-+            self.words.see("1.0+%dc" % places[0][0])
-+            self.hexes.see("1.0+%dc" % places[0][2])
- 
- 
- # ---------------------------------------------------------------- screens
-@@ -3093,11 +3160,12 @@
-         self.shown = c.create_image(0, 0, anchor="nw")       # every square, as one image
-         self.image = None
-         self.cross_at = None
--        self.cross = [c.create_line(0, 0, 0, 0, state="hidden", capstyle="projecting")
--                      for _ in range(2 * (COLS + ROWS) if grid else 0)]
-         self.squared = tk.BooleanVar(value=False)    # a clipboard's grid
-         self.lines = [c.create_line(0, 0, 0, 0, state="hidden", fill=GRID)
-                       for _ in range(0 if grid else COLS + ROWS + 2)]
-+        self.cross = [c.create_line(0, 0, 0, 0, state="hidden", capstyle="projecting")
-+                      for _ in range(2 * (COLS + ROWS))]
-+        self.far = 0, 0              # the last pixel
-         self.rubber = c.create_rectangle(0, 0, 0, 0, outline="white", state="hidden")
-         self.outlined = None
-         for button in (1, 3):
-@@ -3113,9 +3181,16 @@
-         """What there is to save."""
-         return bytes(self.attrs), self.border, tuple(self.text), self.name
- 
-+    def unsaved(self):
-+        return self.picture() != self.document.saved
-+
-     def state(self):
-         return (*self.picture(), self.version, self.document)
- 
-+    def copy(self):
-+        """The same, but saving one of them won't make the other count as saved."""
-+        return (*self.picture(), self.version, Document(self.document.saved, self.document.path))
-+
-     def put(self, attrs, border, text, name, version="", document=None):
-         """Undo puts the same document back, so it still knows where it was last saved."""
-         self.attrs, self.border, self.text = bytearray(attrs), border, list(respaced(tuple(text)))
-@@ -3141,7 +3216,7 @@
-         left, top = (w - COLS * cell) // 2, (h - ROWS * cell) // 2
-         if (cell, left, top) == (self.cell, self.left, self.top):
-             return
--        self.cell, self.left, self.top = cell, left, top
-+        self.cell, self.left, self.top, self.far = cell, left, top, (w - 1, h - 1)
-         self.canvas.coords(self.shown, left, top)
-         ends = [(x, 0, x, ROWS) for x in range(COLS + 1)] + [(0, y, COLS, y) for y in range(ROWS + 1)]
-         for item, (x0, y0, x1, y1) in zip(self.lines, ends):
-@@ -3238,8 +3313,7 @@
-     def show_cross(self, at):
-         """Light the grid lines either side of one cell's column and row, in pieces
-         one cell long so that each can suit the colours next to it."""
--        if not (self.grid and self.shows.get() != "flash" and at
--                and 0 <= at[0] < COLS and 0 <= at[1] < ROWS):
-+        if not (self.shows.get() != "flash" and at and 0 <= at[0] < COLS and 0 <= at[1] < ROWS):
-             at = None
-         if at is None and self.cross_at is None:
-             return
-@@ -3248,7 +3322,7 @@
-             for item in self.cross:
-                 self.canvas.itemconfig(item, state="hidden")
-             return
--        outside, c = HEX[self.app.border], self.cell
-+        (far_x, far_y), outside, c = self.far, HEX[self.border], self.cell
- 
-         def seen(x, y):
-             inside = 0 <= x < COLS and 0 <= y < ROWS
-@@ -3259,10 +3333,46 @@
-                    for y in (at[1], at[1] + 1) for x in range(COLS)]
-         for item, (x0, y0, x1, y1, a, b) in zip(self.cross, pieces):
-             colour, thickness = cross_look(a, b)
--            self.canvas.coords(item, self.left + x0 * c, self.top + y0 * c,
--                               self.left + x1 * c, self.top + y1 * c)
--            self.canvas.itemconfig(item, fill=colour, state="normal",
--                                   width=1 if thickness == 1 else max(thickness, c * thickness // 20))
-+            self.canvas.coords(item, min(self.left + x0 * c, far_x), min(self.top + y0 * c, far_y),
-+                               min(self.left + x1 * c, far_x), min(self.top + y1 * c, far_y))
-+            # a clipboard's squares are too small for thick ones
-+            self.canvas.itemconfig(item, fill=colour, state="normal", width=1 if (
-+                thickness == 1 or not self.grid) else max(thickness, c * thickness // 20))
-+
-+
-+def choose(root, question, answers):
-+    """Ask something in a small window. Returns which answer was picked, or 0 if it is closed.
-+    The first is the default."""
-+    window, picked = tk.Toplevel(root, bg=BG, padx=24, pady=16), [0]
-+    window.title("zxattr")
-+    window.resizable(False, False)
-+    window.transient(root)
-+    look = font.nametofont("TkDefaultFont")
-+
-+    def pick(n):
-+        picked[0] = n
-+        window.destroy()
-+    tk.Label(window, text=question, bg=BG, fg=FG, font=look).pack(pady=(4, 16))
-+    row = tk.Frame(window, bg=BG)
-+    row.pack()
-+    buttons = [tk.Button(row, text=words, command=lambda n=n: pick(n), width=11, pady=4, fg="white",
-+                         bg=BUTTON if n else BLUE, font=look, bd=0, activebackground="#4a4a54",
-+                         highlightbackground=BG,
-+                         activeforeground="white", default="normal" if n else "active")
-+               for n, words in enumerate(answers)]
-+    for n, b in enumerate(buttons):
-+        b.pack(side="left", padx=6)
-+        b.bind("<Return>", lambda _e, n=n: pick(n))
-+        for key, step in (("Left", -1), ("Right", 1)):
-+            b.bind("<%s>" % key, lambda _e, to=(n + step) % len(buttons): buttons[to].focus_set())
-+    window.bind("<Escape>", lambda _e: pick(0))
-+    window.update_idletasks()
-+    window.geometry("+%d+%d" % (root.winfo_rootx() + (root.winfo_width() - window.winfo_reqwidth()) // 2,
-+                                root.winfo_rooty() + (root.winfo_height() - window.winfo_reqheight()) // 3))
-+    buttons[0].focus_set()
-+    window.grab_set()
-+    root.wait_window(window)
-+    return picked[0]
- 
- 
- class App:
-@@ -3292,6 +3402,7 @@
-         self.tool = tk.StringVar(value="Pencil")
-         self.status, self.title = tk.StringVar(), tk.StringVar()     # title: the name box
-         self.renaming = None         # how things were before the name box was used
-+        self.printed = None          # caret, picture, and the squares that PEEK has chosen
-         self.border_area = 0, 0      # the size of the main canvas
-         self.flashes = None
- 
-@@ -3512,6 +3623,7 @@
-         self.main = Screen(self.area, self, grid=True)
-         self.clips = [Screen(self.area, self, grid=False) for _ in range(3)]
-         self.clip_buttons = [self.build_clip_buttons(n, s) for n, s in enumerate(self.clips, 1)]
-+        self.clip_moves = [self.build_clip_moves(n, s) for n, s in enumerate(self.clips, 1)]
-         self.clip_font = self.font.copy()
-         self.clip_lines = [self.build_clip_line(n, s) for n, s in enumerate(self.clips, 1)]
-         self.build_strip()
-@@ -3562,13 +3674,9 @@
-         self.explain(self.free_label, "The most text there is room for, without the name and version")
- 
-     def build_clip_line(self, number, screen):
--        """What goes under a clipboard: swap, its name and version, and its steg."""
-+        """What goes under a clipboard: its name and version, and its steg."""
-         line = tk.Frame(self.area, bg=BG)
-         look = dict(bg=BG, fg=FG, font=self.clip_font, bd=0, padx=0, pady=0)
--        swap = tk.Label(line, text="<->", **{**look, "bg": BUTTON, "padx": 3})
--        swap.pack(side="left")
--        swap.bind("<Button-1>", lambda _e: self.trade(screen))
--        self.explain(swap, "Clipboard %d: swap it with the main picture" % number)
-         count = tk.Label(line, **look)
-         count.pack(side="right")
-         self.explain(count, "Clipboard %d: bytes of text used / free + spare squares" % number)
-@@ -3576,6 +3684,20 @@
-         name.pack(side="left", fill="x", expand=True)
-         return line, name, count
- 
-+    def clip_button(self, number, icon, command, tip):
-+        b = tk.Label(self.area, image=self.small_icons[icon], bg=BUTTON)
-+        b.bind("<Button-1>", lambda _e: command())
-+        self.explain(b, "Clipboard %d: %s" % (number, tip))
-+        return b
-+
-+    def build_clip_moves(self, number, screen):
-+        """The buttons on its left, between it and the main picture."""
-+        return [self.clip_button(number, *button) for button in (
-+            ("left", lambda: self.take(number, screen), "copy it to the main picture"),
-+            ("swap", lambda: self.trade(screen), "swap it with the main picture"),
-+            ("right", lambda: self.give(number, screen), "copy the main picture to it"),
-+            ("remove", lambda: self.empty(number, screen), "empty it"))]
-+
-     def build_clip_buttons(self, number, screen):
-         def show(mode):
-             self.settle()
-@@ -3597,11 +3719,8 @@
-                 ("#", "grid", lambda: flip(screen.squared), "grid"),
-                 ("F", "flash", lambda: show("flash"), "flash, and work on both layers"),
-                 ("S", "save", lambda: self.save_clip(number, screen), "save as .bin"),
--                ("L", "load", lambda: self.load_clip(screen), "load a .bin, .tap or .tzx")):
--            b = buttons[key] = tk.Label(self.area, image=self.small_icons[icon], bg=BUTTON)
--            b.bind("<Button-1>", lambda _e, c=command: c())
--            b.bind("<Enter>", lambda _e, t=tip: self.status.set("Clipboard %d: %s" % (number, t)))
--            b.bind("<Leave>", lambda _e: self.status.set(""))
-+                ("L", "load", lambda: self.load_clip(number, screen), "load a .bin, .tap or .tzx")):
-+            buttons[key] = self.clip_button(number, icon, command, tip)
-         return buttons
- 
-     # ---- sizing
-@@ -3677,7 +3796,7 @@
-         small = max(2, (cell - 1) // 3)              # always under a third
-         button = max(13, ROWS * small // 8)
-         pad = max(4, cell // 3)
--        return small, button, pad, COLS * small + button + 3 * pad
-+        return small, button, pad, COLS * small + 2 * button + 4 * pad
- 
-     def picture_only(self):
-         return self.fullscreen and self.viewing
-@@ -3703,7 +3822,7 @@
-         gap = max(4, (ROWS * c - 3 * slot) // 2)     # line up with the picture
-         top = max(0, (h - 3 * slot - 2 * gap) // 2)
-         for n, (screen, buttons) in enumerate(zip(self.clips, self.clip_buttons)):
--            x, y = w - column + pad, top + n * (slot + gap)
-+            x, y = w - column + button + 2 * pad, top + n * (slot + gap)
-             wide, high = COLS * small, ROWS * small
-             under, edge = self.clip_lines[n][0], self.edges[n]
-             if hide:
-@@ -3713,12 +3832,13 @@
-                 screen.place(x, y, wide, high, small)
-                 edge.place(x=x - 2, y=y - 2, width=wide + 4, height=high + 4)
-                 under.place(x=x - 2, y=y + high + 3, width=wide + 4, height=line - 3)
--            for i, b in enumerate(buttons.values()):
--                if hide:
--                    b.place_forget()
--                else:
--                    b.place(x=x + COLS * small + pad, y=y + i * button,
--                            width=button, height=button - 1)
-+            for left, column_of in ((x - pad - button, self.clip_moves[n]),
-+                                    (x + COLS * small + pad, buttons.values())):
-+                for i, b in enumerate(column_of):
-+                    if hide:
-+                        b.place_forget()
-+                    else:
-+                        b.place(x=left, y=y + i * button, width=button, height=button - 1)
-         if moving and self.main.drawn is None:       # the squares have changed size
-             self.draw_screens()
-             self.stale = True
-@@ -3779,7 +3899,8 @@
-         for screen in (self.main, *self.clips):
-             screen.draw(*self.with_floating(screen), self.phase)
-         self.main.canvas.config(bg=HEX[self.border])
--        self.main.show_cross(self.main.cross_at)
-+        for screen in (self.main, *self.clips):
-+            screen.show_cross(screen.cross_at)
-         self.draw_outlines()
- 
-     def refresh(self):
-@@ -3799,6 +3920,7 @@
-                             ("F", screen.shows.get() == "flash"), ("G", screen.ghost.get()),
-                             ("T", screen.words.get()), ("#", screen.squared.get())):
-                 buttons[key].config(bg=BLUE if on else BUTTON)
-+            buttons["S"].config(bg=RED if screen.unsaved() else BUTTON)
-             for item in screen.lines:
-                 screen.canvas.itemconfig(item, state="normal" if screen.squared.get() else "hidden")
-         self.view_button.config(
-@@ -3808,18 +3930,16 @@
-         for screen, edge, (line, name, count) in zip(self.clips, self.edges, self.clip_lines):
-             edge.config(bg=HEX[screen.border])
-             used, free = screen.used(), room(screen.attrs)
--            count.config(text=counter(used, screen.attrs), fg=WARN if used >= free else FG)
-+            count.config(text=counter(used, screen.attrs),
-+                         fg=HEX[10] if used > free else WARN if used == free else FG)
-             words = "%s (%s)" % (screen.name, badge(screen.version)) if (
-                 screen.name and screen.version) else screen.name
--            space = line.winfo_width() - 12 - self.clip_font.measure("<->" + count.cget("text"))
-+            space = line.winfo_width() - 8 - self.clip_font.measure(count.cget("text"))
-             while len(words) > 1 and space > 0 and self.clip_font.measure(words) > space:
-                 words = words[:-2] + "\u2026"
--            name.config(text=words)
--        for window in self.root.winfo_children():
--            if isinstance(window, PeekWindow):
--                window.show()
-+            name.config(text=words, fg=HEX[10] if used > free else FG)
-         self.root.title("%s%s - zxattr %s" % (
--            "*" if self.picture() != self.main.document.saved else "", self.main.name or "untitled", VERSION))
-+            "*" if self.main.unsaved() else "", self.main.name or "untitled", VERSION))
- 
-     def show_steg(self):
-         """The line over the picture: the name, and how full the steg is."""
-@@ -3856,14 +3976,20 @@
-             self.refresh()
- 
-     def draw_outlines(self):
--        """Mark the selection, or the piece being pasted, on whichever screen has it."""
-+        """Mark the selection, or the piece being pasted, on whichever screen has it. In Text
-+        mode, mark the caret, or whatever PEEK has chosen."""
-+        if self.printed and self.printed[:2] != (self.caret, self.picture()):
-+            self.printed = None
-         where, cells = self.selection or (None, None)
-         if self.floating:
-             where, cells = self.floating.screen, self.floating.outline()
-         elif self.caret and not self.viewing:
--            where, cells = self.main, frozenset([self.caret])
-+            where, cells = self.main, self.printed[2] if self.printed else frozenset([self.caret])
-         for screen in (self.main, *self.clips):
-             screen.draw_outline(cells if screen is where else None)
-+        for window in self.root.winfo_children():
-+            if isinstance(window, PeekWindow):
-+                window.follow()
- 
-     def show_layer(self):
-         self.settle()
-@@ -3991,6 +4117,35 @@
-         if before:
-             self.commit(before)
- 
-+    def replace(self, screen, *picture):
-+        before = self.state()
-+        self.selection = self.floating = self.caret = None
-+        screen.put(*picture)
-+        self.commit(before)
-+
-+    def take(self, number, screen):
-+        """Copy a clipboard to the main picture: everything, steg included."""
-+        self.finish_name()
-+        self.settle()
-+        if self.safe_to_discard():
-+            self.replace(self.main, *screen.copy())
-+            self.status.set("Copied clipboard %d to the main picture" % number)
-+
-+    def give(self, number, screen):
-+        """Copy the main picture to a clipboard."""
-+        self.finish_name()
-+        self.settle()
-+        if self.safe_to_discard(number, screen):
-+            self.replace(screen, *self.main.copy())
-+            self.status.set("Copied the main picture to clipboard %d" % number)
-+
-+    def empty(self, number, screen):
-+        self.finish_name()
-+        self.settle()
-+        if self.safe_to_discard(number, screen):
-+            self.replace(screen, bytearray([FLASH]) * SIZE, 0, NO_TEXT, "")
-+            self.status.set("Emptied clipboard %d" % number)
-+
-     def trade(self, screen):
-         """Swap a clipboard with the main picture: everything, steg included."""
-         self.finish_name()
-@@ -4004,6 +4159,20 @@
- 
-     # ---- text
- 
-+    def typing(self):
-+        return self.tool.get() == "Text" and not self.viewing
-+
-+    def show_printed(self, squares):
-+        """Mark the squares that what was chosen in PEEK prints on, and put the caret on the
-+        first of them."""
-+        self.printed = None
-+        if squares:
-+            self.selection = self.floating = None
-+            self.caret = min(squares, key=lambda at: at[::-1])
-+            self.margin = self.caret[0]
-+            self.printed = self.caret, self.picture(), frozenset(squares)
-+        self.draw_outlines()
-+
-     def tool_changed(self):
-         self.settle()
-         tool, self.caret, self.floating = self.tool.get(), None, None
-@@ -4387,7 +4556,7 @@
-         if tool == "Text":
-             here = (min(max(here[0], 0), COLS - 1), min(max(here[1], 0), ROWS - 1))
-             if button == 1:
--                self.caret, self.margin = here, here[0]
-+                self.caret, self.margin, self.printed = here, here[0], None
-             else:
-                 for x, y in line_cells(*last, *here):
-                     screen.text[y * COLS + x] = 0
-@@ -4527,12 +4696,16 @@
- 
-     # ---- files
- 
--    def safe_to_discard(self):
--        if self.picture() == self.main.document.saved:
-+    def safe_to_discard(self, number=0, screen=None):
-+        """Offer to save a clipboard, or the main picture, if it needs it. False to leave it."""
-+        if not (screen or self.main).unsaved():
-             return True
-+        name = (screen or self.main).name or "untitled"
-         answer = messagebox.askyesnocancel("zxattr", "Save changes to %s?" % (
--            self.main.name or "untitled"))
--        return self.save() if answer else answer is False
-+            "clipboard %d (%s)" % (number, name) if screen else name))
-+        if answer:
-+            return self.save_clip(number, screen) if screen else self.save()
-+        return answer is False
- 
-     def load_picture(self, attrs, border, text, name, version="", document=None):
-         """Replace the picture. The clipboards are left alone."""
-@@ -4594,8 +4767,9 @@
-                 self.load_picture(*found[0])
-                 self.status.set(found[1])
- 
--    def load_clip(self, screen):
--        found = self.ask_picture()
-+    def load_clip(self, number, screen):
-+        self.settle()
-+        found = self.safe_to_discard(number, screen) and self.ask_picture()
-         if found:
-             before = self.state()
-             self.selection = self.floating = None
-@@ -4648,17 +4822,21 @@
-         return True
- 
-     def save(self, ask=False):
--        """Back to the same file. The first time, or if ask, choose one."""
-+        """Back to the same file. The first time, or if ask, or if the picture has another name
-+        now, choose one."""
-         self.finish_name()
-         self.settle()
--        done = self.write_bin(self.main, "untitled" if ask or not self.main.document.path else None)
-+        home = self.main.document
-+        ask = ask or not home.path or self.main.name != home.saved[3]
-+        done = self.write_bin(self.main, "untitled" if ask else None)
-         self.refresh()
-         return done
- 
-     def save_clip(self, number, screen):
-         self.settle()
--        self.write_bin(screen, "clip%d" % number)
-+        done = self.write_bin(screen, "clip%d" % number)
-         self.refresh()
-+        return done
- 
-     def export(self):
-         self.finish_name()
-@@ -4701,7 +4879,8 @@
-         self.window(PeekWindow)
- 
-     def quit(self):
--        if self.safe_to_discard():
-+        if self.safe_to_discard() and (not any(screen.unsaved() for screen in self.clips) or choose(
-+                self.root, "Unsaved Data in Clipboards", ("Stay", "Exit")) == 1):
-             self.root.destroy()
- 
- 
-END PATCH 0.7.14
+  0.7.18 and everything before it.
 
 
 THE TESTS, PACKED
 
 BEGIN TESTS
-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
-A6gSZBcA8AAA
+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
+EgBAAQA=
 END TESTS

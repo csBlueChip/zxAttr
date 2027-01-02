@@ -13,11 +13,22 @@
 #include <QValidator>
 #include <cmath>
 
-// name, key, icon
-static const struct { const char *name; Qt::Key key; const char *icon; } TOOLS[] = {
-    {"Pencil", Qt::Key_N, "pencil"}, {"Select", Qt::Key_S, "select"}, {"Line", Qt::Key_L, "line"},
-    {"Eraser", Qt::Key_E, "erase"}, {"Rectangle", Qt::Key_R, "rectangle"}, {"Circle", Qt::Key_C, "circle"},
-    {"Fill", Qt::Key_F, "fill"}, {"Replace", Qt::Key_X, "replace"}, {"Text", Qt::Key_T, "text"}};
+// name, key, icon, what it is for, and what the keys do with it
+static const struct { const char *name; Qt::Key key; const char *icon, *what; QStringList keys; } TOOLS[] = {
+    {"Pencil", Qt::Key_N, "pencil", "Draw Freehand", {"Ctrl - the other brightness"}},
+    {"Select", Qt::Key_S, "select", "Select",
+     {"Shift - a patch of one colour", "Ctrl - add, or take away", "Ctrl+Shift - add a patch",
+      "Shift+double-click - join diagonals too"}},
+    {"Line", Qt::Key_L, "line", "Draw Line", {"Ctrl - the other brightness"}},
+    {"Eraser", Qt::Key_E, "erase", "Erase", {"Double-click - erase the whole selection"}},
+    {"Rectangle", Qt::Key_R, "rectangle", "Draw Rectangle",
+     {"Shift - fill it", "Ctrl - the other brightness", "Ctrl+Shift - both"}},
+    {"Circle", Qt::Key_C, "circle", "Draw Circle",
+     {"Shift - fill it", "Ctrl - the other brightness", "Ctrl+Shift - both"}},
+    {"Fill", Qt::Key_F, "fill", "Fill", {"Ctrl - the other brightness"}},
+    {"Replace", Qt::Key_X, "replace", "Replace Colour",
+     {"Right button - swap the colours round", "Ctrl - the other brightness"}},
+    {"Text", Qt::Key_T, "text", "Type Text", {"Alt - print over (OVER 1)", "Right button - remove a character"}}};
 
 constexpr int BASE_W = 1240, BASE_H = 730;       // starting window at 96 dpi
 constexpr int MIN_FONT = 7, MAX_FONT = 40;       // panel text height in pixels
@@ -50,6 +61,8 @@ public:
         return !s.startsWith(' ') && clean_name(s) == end && s.size() <= NAME_LIMIT ? Acceptable : Invalid;
     }
 };
+
+QString capital(const QString &word) { return word.left(1).toUpper() + word.mid(1); }
 
 QBoxLayout *line_up(QWidget *parent, QBoxLayout::Direction way = QBoxLayout::LeftToRight)
 {
@@ -85,6 +98,14 @@ App::App()
     status_bar->anchor = Qt::AlignLeft | Qt::AlignVCenter;
     status_bar->padx = 8;
     status_bar->pady = 4;
+    where = new Box(status_bar);                 // goes over the top of that
+    where->hide();
+    for (Box *&place : places) {
+        place = new Box(where, Box::Label, &face);
+        place->anchor = Qt::AlignLeft | Qt::AlignVCenter;
+        place->padx = 0;
+        place->pady = 4;
+    }
     area = new Box(body);
     for (Box *&edge : edges)
         edge = new Box(area);
@@ -102,14 +123,34 @@ App::App()
     refresh();
 }
 
-// Show some words in the status bar while the mouse is over a widget.
+// Show some words in the status bar while the mouse is over a widget, in yellow. Then put back what
+// was there, unless something else has been said since. See eventFilter()
 void App::explain(QWidget *w, const QString &words)
 {
     w->setProperty("tip", words);
     w->installEventFilter(this);
 }
 
-void App::set_status(const QString &words) { status_bar->set_text(words); }
+void App::set_status(const QString &words) { say(words, MESSAGE); }
+
+void App::say(const QString &words, Said kind)
+{
+    said = kind;
+    status_bar->set_text(words);
+    status_bar->set_fore(kind == TIP ? YELLOW : FG);
+    where->setVisible(kind == PLACE);
+}
+
+// Which square the mouse is on, and what is there.
+void App::show_place(QPoint p, int a)
+{
+    const QStringList words{QString("row %1").arg(p.y()), QString("col %1").arg(p.x()), QString("ink ") + NAMES[a & 7],
+                            QString("paper ") + NAMES[a >> 3 & 7], QString("bright %1").arg(bool(a & BRIGHT)),
+                            QString("attr %1").arg(a)};
+    for (int n = 0; n < 6; ++n)
+        places[n]->set_text(words[n]);
+    say(words[0] + ", " + words.mid(1).join("   "), PLACE);
+}
 
 void App::build_menu()
 {
@@ -139,6 +180,7 @@ void App::build_menu()
     edit->addSeparator();
     add(edit, "Select all\tCtrl+A", [this] { select_all(); });
     add(edit, "Swap ink and paper\tW", [this] { swap(); });
+    add(edit, "Duplicate to the other layer\tCtrl+D", [this] { duplicate(); });
     add(edit, "Move paper up to ink\tPgUp", [this] { promote(PAPER); });
     add(edit, "Move ink down to paper\tPgDn", [this] { promote(INK); });
     edit->addSeparator();
@@ -253,12 +295,14 @@ void App::build_panel()
         g->addWidget(b, n / 2, n % 2);
         return b;
     };
-    auto tick = [&](QWidget *parent, const QString &words, const char *icon, std::function<void()> flip) {
+    auto tick = [&](QWidget *parent, const QString &words, const QString &tip, const char *icon,
+                    std::function<void()> flip) {
         auto *b = new Box(parent, Box::Tick, &face, icon ? " " + words : words);
         b->anchor = Qt::AlignLeft | Qt::AlignVCenter;
         if (icon)
             b->set_image(icons[icon]);
         b->clicked = [this, flip] { flip(); refresh(); };
+        explain(b, tip);
         return b;
     };
     auto box = [&](QGridLayout *g, int index, int r, int c) {
@@ -290,9 +334,13 @@ void App::build_panel()
             refresh();
         };
     }
+    explain(layer_buttons[PAPER], "Draw on the paper layer (P)");
+    explain(layer_buttons[INK], "Draw on the ink layer (I)");
     auto *r = add_row();
-    ghost_tick = tick(r->parentWidget(), "Ghost layer (H)", "ghost", [this] { screen->ghost = !screen->ghost; });
-    words_tick = tick(r->parentWidget(), "Text (Ctrl+T)", "text", [this] { screen->words = !screen->words; });
+    ghost_tick = tick(r->parentWidget(), "Ghost layer (H)", "Show Hidden: dots of the other layer (H)", "ghost",
+                      [this] { screen->ghost = !screen->ghost; });
+    words_tick = tick(r->parentWidget(), "Text (Ctrl+T)", "Show Text, and work on it (Ctrl+T)", "text",
+                      [this] { screen->words = !screen->words; });
     r->addWidget(ghost_tick);
     r->addStretch();
     r->addWidget(words_tick);
@@ -305,6 +353,8 @@ void App::build_panel()
                      i < 4 ? 0 : 6, c, Qt::AlignCenter);
         for (int index : {i + 8, i}) {
             Box *b = colour_boxes[index] = box(g, index, from + (index < 8), c);
+            explain(b, (index > 7 ? QString("Bright ") + NAMES[i] : capital(NAMES[i]))
+                           + ": left-click for L, right-click for R");
             b->pressed = [this, index](QMouseEvent *e) {
                 if (e->button() == Qt::LeftButton || e->button() == Qt::RightButton) {
                     colours[e->button() == Qt::LeftButton ? 1 : 3] = index;
@@ -314,7 +364,8 @@ void App::build_panel()
         }
     }
     g->setRowMinimumHeight(3, 8);
-    keep_tick = tick(panel, "Keep each cell's own BRIGHT (B)", nullptr, [this] { keep = !keep; });
+    keep_tick = tick(panel, "Keep each cell's own BRIGHT (B)",
+                     "Drawing doesn't change how bright a square is, except with Ctrl (B)", nullptr, [this] { keep = !keep; });
     all->addWidget(keep_tick);
 
     heading("TOOL");
@@ -325,6 +376,8 @@ void App::build_panel()
         b->anchor = Qt::AlignLeft | Qt::AlignVCenter;
         b->clicked = [this, name = QString(t.name)] { set_tool(name); };
         tool_buttons[t.name] = b;
+        explain(b, QString("%1 (%2)").arg(t.what).arg(QChar(ushort(t.key))));
+        new Popup(b, &face, t.what, t.keys);
     }
 
     r = heading("BORDER / CLS");
@@ -338,6 +391,7 @@ void App::build_panel()
     for (int i = 0; i < 8; ++i) {
         Box *b = border_boxes[i] = box(g, i, i / 4, i % 4);
         b->set_text(QString::number(i));
+        explain(b, QString("%1 border (Ctrl+%2)").arg(capital(NAMES[i])).arg(i));
         b->pressed = [this, i](QMouseEvent *e) {
             if (e->button() != Qt::LeftButton)
                 return;
@@ -355,19 +409,22 @@ void App::build_panel()
     view_button->set_image(labels.get("RUN FLASH", "flash"));
     labels.get("STOP", "stop");
     explain(view_button, "See it flash, as it will on a Spectrum (V)");
-    flash_ghost_tick = tick(r->parentWidget(), "Ghost", "ghost", [this] { screen->flash_ghost = !screen->flash_ghost; });
+    flash_ghost_tick = tick(r->parentWidget(), "Ghost", "Show Hidden while it flashes too (H)", "ghost",
+                            [this] { screen->flash_ghost = !screen->flash_ghost; });
     r->addWidget(view_button, 1, Qt::AlignVCenter);
     r->addSpacing(8);
     r->addWidget(flash_ghost_tick, 0, Qt::AlignVCenter);
     all->addStretch();
 }
 
-// Over the border: the picture's name at the top left, and how full its steg is at the bottom right.
+// Over the border: the picture's name at the top left, a warning beside it, how many squares are
+// plotted at the bottom left, and how full the steg is at the bottom right.
 void App::build_strip()
 {
     strip = new Box(area);
+    plotting = new Box(area);
     full = new Box(area);
-    for (Box *b : {strip, full})
+    for (Box *b : {strip, plotting, full})
         line_up(b)->setContentsMargins(6, 3, 6, 3);
     auto label = [this](QWidget *parent, const QString &words, const QColor &back = BG, int padx = 0) {
         auto *l = new Box(parent, Box::Label, &face, words);
@@ -398,32 +455,53 @@ void App::build_strip()
     explain(signed_mark, "zxattr's version goes in the steg too. Red: there is no room for it");
 
     warnings = {speccy(LOST, 1, 2), speccy(LOST, 2, 2)};
-    lost = new Box(full, Box::Label);
+    lost = new Box(area, Box::Label);
     lost->border = 0;
     lost->hide();
-    auto *line = static_cast<QBoxLayout *>(full->layout());
-    line->addWidget(lost, 0, Qt::AlignVCenter);
-    line->addSpacing(0);                         // place_strips() sets this one
+    auto pair = [&](QWidget *parent) {           // a box with two numbers in it
+        auto *both = new Box(parent);
+        both->back = DARK;
+        line_up(both);
+        auto *line = static_cast<QBoxLayout *>(parent->layout());
+        line->addWidget(both);
+        line->addSpacing(5);
+        Box *first = label(both, "", DARK, 4);
+        label(both, "|", DARK)->fore = GREY;
+        return std::pair(first, label(both, "", DARK, 4));
+    };
     label(full, "Steg: Used");
     used_label = label(full, "", DARK, 4);
     label(full, "Available");
-    auto *both = new Box(full);
-    both->back = DARK;
-    line_up(both);
-    line->addWidget(both);
-    signed_label = label(both, "", DARK, 4);
-    label(both, "|", DARK)->fore = GREY;
-    free_label = label(both, "", DARK, 4);
+    std::tie(signed_label, free_label) = pair(full);
+    label(full, "Slack");
+    slack_label = label(full, "", DARK, 4);
+    label(plotting, "Plotted");
+    plotted_label = label(plotting, "", DARK, 4);
+    label(plotting, "Available");
+    std::tie(safe_label, most_label) = pair(plotting);
     explain(used_label, "How many bytes the text takes");
     explain(signed_label, "Room for text, if the name and version are to go in the steg too");
     explain(free_label, "The most text there is room for, without the name and version");
+    explain(slack_label, "Solid squares left over, too few to hold another byte");
+    explain(plotted_label, "How many squares have different ink and paper");
+    explain(safe_label, "The most you can plot without losing the name or version, if they still fit");
+    explain(most_label, "The most you can plot without losing any text, if the name and version can go");
 }
 
-// The buttons beside a clipboard, and what goes under it: swap, its name and version, and its steg.
+Box *App::clip_button(int n, const char *icon, const QString &tip, std::function<void()> what)
+{
+    auto *b = new Box(area, Box::Label);
+    b->back = BUTTON;
+    b->set_image(small_icons[icon]);
+    b->pressed = [what = std::move(what)](QMouseEvent *e) { if (e->button() == Qt::LeftButton) what(); };
+    explain(b, QString("Clipboard %1: %2").arg(n + 1).arg(tip));
+    return b;
+}
+
+// The buttons either side of a clipboard, and what goes under it: its name and version, and its steg.
 void App::build_clip(int n)
 {
     Screen *s = clips[n];
-    const QString which = QString("Clipboard %1: ").arg(n + 1);
     auto show = [this, s](int view) {
         settle();
         s->view = view;
@@ -435,15 +513,22 @@ void App::build_clip(int n)
         s->*setting = !(s->*setting);
         refresh();
     };
+    clip_moves[n] = {clip_button(n, "left", "COPY TO MAIN", [=, this] { take(n); }),
+                     clip_button(n, "swap", "SWAP WITH MAIN", [=, this] { trade(s); }),
+                     clip_button(n, "right", "COPY FROM MAIN", [=, this] { give(n); }),
+                     clip_button(n, "remove", "EMPTY", [=, this] { empty(n); })};
     const struct { char key; const char *icon; std::function<void()> what; const char *tip; } buttons[] = {
-        {'I', "ink", [=] { show(SHOW_INK); }, "show and work on ink"},
-        {'P', "paper", [=] { show(SHOW_PAPER); }, "show and work on paper"},
-        {'G', "ghost", [=] { flip(&Screen::ghost); }, "ghost: dots of the other layer"},
-        {'T', "text", [=] { flip(&Screen::words); }, "text: show it, and work on it"},
-        {'#', "grid", [=] { flip(&Screen::squared); }, "grid"},
-        {'F', "flash", [=] { show(SHOW_FLASH); }, "flash, and work on both layers"},
-        {'S', "save", [=, this] { settle(); write_bin(s, QString("clip%1").arg(n + 1), true); refresh(); }, "save as .bin"},
+        {'I', "ink", [=] { show(SHOW_INK); }, "Show Ink, and work on it"},
+        {'P', "paper", [=] { show(SHOW_PAPER); }, "Show Paper, and work on it"},
+        {'G', "ghost", [=] { flip(&Screen::ghost); }, "Show Hidden: dots of the other layer"},
+        {'T', "text", [=] { flip(&Screen::words); }, "Show Text, and work on it"},
+        {'#', "grid", [=] { flip(&Screen::squared); }, "Show Grid"},
+        {'F', "flash", [=] { show(SHOW_FLASH); }, "FLASH, and work on both layers"},
+        {'S', "save", [=, this] { save_clip(n); }, "SAVE as .bin"},
         {'L', "load", [=, this] {
+            settle();
+            if (!safe_to_discard(n))
+                return;
             if (const auto found = ask_picture()) {
                 const auto before = state();
                 selection.reset();
@@ -452,13 +537,9 @@ void App::build_clip(int n)
                 commit(before);
                 set_status(found->second);
             }
-        }, "load a .bin, .tap or .tzx"}};
+        }, "LOAD a .bin, .tap or .tzx"}};
     for (const auto &item : buttons) {
-        auto *b = new Box(area, Box::Label);
-        b->back = BUTTON;
-        b->set_image(small_icons[item.icon]);
-        b->pressed = [what = item.what](QMouseEvent *e) { if (e->button() == Qt::LeftButton) what(); };
-        explain(b, which + item.tip);
+        Box *b = clip_button(n, item.icon, item.tip, item.what);
         b->setProperty("order", clip_buttons[n].size());
         clip_buttons[n][item.key] = b;
     }
@@ -470,39 +551,41 @@ void App::build_clip(int n)
     Line &l = lines[n];
     l.row = new Box(area);
     auto *along = line_up(l.row);
-    l.swap = label(l.row, "<->");
-    l.swap->padx = 3;
-    l.swap->back = BUTTON;
-    l.swap->pressed = [this, s](QMouseEvent *e) { if (e->button() == Qt::LeftButton) trade(s); };
     l.name = label(l.row, "");
     l.name->setMinimumWidth(1);
     l.count = label(l.row, "");
-    along->addWidget(l.swap, 0, Qt::AlignVCenter);
     along->addWidget(l.name, 1, Qt::AlignVCenter);
     along->addWidget(l.count, 0, Qt::AlignVCenter);
-    explain(l.swap, which + "swap it with the main picture");
-    explain(l.count, which + "bytes of text used / free + spare squares");
+    explain(l.count, QString("Clipboard %1: ").arg(n + 1) + "bytes of text used / free + spare squares");
 }
 
 // ---------------------------------------------------------------- sizing
 
-QSize App::panel_size()
+// Work out again how big everything in it wants to be
+static QSize fresh(QWidget *w)
 {
-    for (QWidget *b : panel->findChildren<QWidget *>())
-        b->updateGeometry();
-    for (QLayout *l : panel->findChildren<QLayout *>())
+    for (QWidget *child : w->findChildren<QWidget *>())
+        child->updateGeometry();
+    for (QLayout *l : w->findChildren<QLayout *>())
         l->invalidate();
-    return panel->layout()->sizeHint();
+    return w->layout()->sizeHint();
 }
+
+QSize App::panel_size() { return fresh(panel); }
 
 // Measure the panel at two text sizes, so any size can be predicted.
 void App::fit_window()
 {
+    for (const auto &[label, widest] : {std::pair(used_label, 888), {signed_label, 88}, {free_label, 88}, {slack_label, 8},
+                                        {plotted_label, 888}, {safe_label, 888}, {most_label, 888}})
+        label->set_text(QString::number(widest));
     auto measure = [this](int size) {
         set_text_size(size);
-        return panel_size() + QSize(0, top_height);
+        return std::pair(panel_size() + QSize(0, top_height), fresh(plotting).width() + fresh(full).width() + 20);
     };
-    const QSize a = measure(10), b = measure(20);
+    const auto [a, small] = measure(10);
+    const auto [b, large] = measure(20);
+    const double lines = (large - small) / 10.0 * MIN_FONT + small - (large - small);
     slope_w = (b.width() - a.width()) / 10.0;
     base_w = a.width() - (b.width() - a.width());
     slope_h = (b.height() - a.height()) / 10.0;
@@ -516,7 +599,8 @@ void App::fit_window()
     const int w = int(std::min(BASE_W * dpi, desk.width() * 0.9)), h = int(std::min(BASE_H * dpi, desk.height() * 0.85));
     const int menu = bar->sizeHint().height();
     text_size = 0;
-    setMinimumSize(even_round(slope_w * MIN_FONT + base_w + (COLS + 2) * MIN_CELL + clip_sizes(MIN_CELL).column),
+    setMinimumSize(even_round(slope_w * MIN_FONT + base_w + std::max<double>((COLS + 2) * MIN_CELL, lines)
+                              + clip_sizes(MIN_CELL).column),
                    even_round(slope_h * MIN_FONT + base_h + 8) + menu);
     resize(w, h + menu);
 }
@@ -526,6 +610,15 @@ void App::set_text_size(int size)
     text_size = size;
     face.setPixelSize(size);
     strip_height = line_of(face).height + 14;
+    int x = 0;                                   // each part of where the mouse is, as wide as it can be
+    for (int n = 0; n < 6; ++n) {
+        int widest = width_of(face, QStringList{"row 88", "col 88", "", "", "bright 8", "attr 888"}[n]);
+        for (const char *name : NAMES)
+            if (n == 2 || n == 3)
+                widest = std::max(widest, width_of(face, QString(n == 2 ? "ink " : "paper ") + name));
+        places[n]->setGeometry(x + (n ? 0 : 8), 0, widest + size, line_of(face).height + 12);
+        x += widest + size + (n ? 0 : 8);
+    }
     icons.resize(even_round(size * 1.2));
     top_scale = std::max(1, even_round(size / 12.0));
     labels.resize(top_scale, icons.size);
@@ -568,6 +661,7 @@ void App::layout_all()
     panel->setGeometry(0, top_height, side, h - top_height);
     panel->layout()->activate();
     status_bar->setGeometry(side, h - under, w - side, under);
+    where->setGeometry(status_bar->rect());
     arrange({side, top_height, w - side, h - top_height - under});
 }
 
@@ -576,7 +670,7 @@ App::Sizes App::clip_sizes(int cell)
 {
     const int small = std::max(2, (cell - 1) / 3);           // always under a third
     const int button = std::max(13, ROWS * small / 8), pad = std::max(4, cell / 3);
-    return {small, button, pad, COLS * small + button + 3 * pad};
+    return {small, button, pad, COLS * small + 2 * button + 4 * pad};
 }
 
 // Whole-pixel square cells, with at least one cell of border round the picture.
@@ -601,7 +695,7 @@ void App::arrange(const QRect &where)
     const int gap = std::max(4, int(std::floor((ROWS * c - 3 * slot) / 2.0)));       // line up with the picture
     const int first = std::max(0, int(std::floor((h - 3 * slot - 2 * gap) / 2.0)));
     for (int n = 0; n < 3; ++n) {
-        const int x = w - column + s.pad, y = first + n * (slot + gap), wide = COLS * s.small, high = ROWS * s.small;
+        const int x = w - column + s.button + 2 * s.pad, y = first + n * (slot + gap), wide = COLS * s.small, high = ROWS * s.small;
         for (QWidget *b : QList<QWidget *>{clips[n], lines[n].row, edges[n]})
             b->setVisible(!hide);
         for (Box *b : clip_buttons[n]) {
@@ -609,11 +703,17 @@ void App::arrange(const QRect &where)
             b->setGeometry(x + wide + s.pad, y + b->property("order").toInt() * s.button, s.button, s.button - 1);
             b->update();
         }
+        for (int i = 0; i < clip_moves[n].size(); ++i) {
+            Box *b = clip_moves[n][i];
+            b->setVisible(!hide);
+            b->setGeometry(x - s.pad - s.button, y + i * s.button, s.button, s.button - 1);
+            b->update();
+        }
         if (hide)
             continue;
         clips[n]->place({x, y, wide, high}, s.small);
         edges[n]->setGeometry(x - 2, y - 2, wide + 4, high + 4);
-        for (Box *b : {lines[n].swap, lines[n].name, lines[n].count})
+        for (Box *b : {lines[n].name, lines[n].count})
             b->updateGeometry();
         lines[n].row->setGeometry(x - 2, y + high + 3, wide + 4, line - 3);
         lines[n].row->layout()->activate();
@@ -626,37 +726,23 @@ void App::arrange(const QRect &where)
 void App::place_strips()
 {
     const bool hide = picture_only();
-    strip->setVisible(!hide);
-    full->setVisible(!hide);
+    for (Box *b : {strip, plotting, full})
+        b->setVisible(!hide);
+    lost->setVisible(!hide && screen->overflows());
     if (hide)
         return;
-    for (Box *b : {strip, full}) {
-        for (QWidget *child : b->findChildren<QWidget *>())
-            child->updateGeometry();
-        for (QLayout *l : b->findChildren<QLayout *>())
-            l->invalidate();
-    }
-    name_box->updateGeometry();
-    strip->setGeometry(QRect(QPoint(6, 4), strip->layout()->sizeHint()));
-    strip->layout()->activate();
-    // the warning is as big as there is room for, and one letter away from the rest
-    auto *line = static_cast<QBoxLayout *>(full->layout());
-    QSpacerItem *space = line->itemAt(1)->spacerItem();
-    const bool warn = !lost->isHidden();
-    lost->hide();
-    space->changeSize(0, 0);
-    line->invalidate();
-    const int rest = line->sizeHint().width();
-    const bool big = rest + warnings[1].width() + 16 <= screen->width() - 12;
-    lost->set_image(&warnings[big]);
-    if (warn) {
-        lost->show();
-        space->changeSize(big ? 16 : 8, 0);
-        line->invalidate();
-    }
-    const QSize s = line->sizeHint();
-    full->setGeometry(screen->width() - 6 - s.width(), screen->height() - 4 - s.height(), s.width(), s.height());
-    line->activate();
+    const int right = screen->width(), bottom = screen->height() - 4;
+    const QSize s = fresh(strip), p = fresh(plotting), u = fresh(full);
+    strip->setGeometry(QRect(QPoint(6, 4), s));
+    plotting->setGeometry(QRect(QPoint(6, bottom - p.height()), p));
+    full->setGeometry(QRect(QPoint(right - 6 - u.width(), bottom - u.height()), u));
+    for (Box *b : {strip, plotting, full})
+        b->layout()->activate();
+    // the warning is as big as there is room for, in the middle of what's left of the top line
+    const int left = 6 + s.width();
+    lost->set_image(&warnings[warnings[1].width() + 28 <= right - left]);
+    const int wide = lost->sizeHint().width() + 16;
+    lost->setGeometry((left + right) / 2 - wide / 2, 4, wide, s.height());
 }
 
 void App::toggle_fullscreen()
@@ -680,6 +766,7 @@ void App::refresh()
     for (Screen *s : {screen, clips[0], clips[1], clips[2]}) {
         const auto [attrs, text] = with_floating(s);
         s->draw(attrs, text, phase);
+        s->show_cross(s->cross_at);
     }
     screen->update();
     draw_outlines();
@@ -712,25 +799,24 @@ void App::refresh()
                                   {'G', s->ghost}, {'T', s->words}, {'#', s->squared}};
         for (auto i = on.begin(); i != on.end(); ++i)
             clip_buttons[n][i.key()]->set_back(i.value() ? BLUE : BUTTON);
+        clip_buttons[n]['S']->set_back(s->unsaved() ? RED : BUTTON);
         edges[n]->set_back(colour(s->picture.border));
-        const int used = s->used();
+        const int used = s->used(), free = room(s->picture.attrs);
         l.count->set_text(counter(used, s->picture.attrs));
-        l.count->set_fore(used >= room(s->picture.attrs) ? WARN : FG);
+        l.count->set_fore(used > free ? colour(10) : used == free ? WARN : FG);
         const Picture &p = s->picture;
         QString words = !p.name.isEmpty() && !p.version.isEmpty() ? QString("%1 (%2)").arg(p.name, badge(p.version)) : p.name;
-        const int space = l.row->width() - 12 - width_of(clip_face, "<->" + l.count->text());
+        const int space = l.row->width() - 8 - width_of(clip_face, l.count->text());
         while (words.size() > 1 && space > 0 && width_of(clip_face, words) > space)
             words = words.left(words.size() - 2) + QChar(0x2026);
         l.name->set_text(words);
+        l.name->set_fore(used > free ? colour(10) : FG);
     }
-    if (peek_window)
-        static_cast<PeekWindow *>(peek_window.data())->show_picture();
-    const bool changed = !screen->picture.same(screen->document->saved);
-    setWindowTitle(QString("%1%2 - zxattr %3").arg(changed ? "*" : "",
+    setWindowTitle(QString("%1%2 - zxattr %3").arg(screen->unsaved() ? "*" : "",
         screen->picture.name.isEmpty() ? "untitled" : screen->picture.name, VERSION));
 }
 
-// The line over the picture: the name, and how full the steg is.
+// The lines over the border: see build_strip()
 void App::show_steg()
 {
     const Picture &p = screen->picture;
@@ -751,7 +837,14 @@ void App::show_steg()
     free_label->set_fore(used > free || solid < SPARE ? WARN : FG);
     used_label->set_text(QString::number(used));
     used_label->set_fore(used >= free ? WARN : FG);
-    lost->setVisible(used > free);
+    slack_label->set_text(QString::number(std::max(0, solid - SPARE) % 8));
+    const Plots limit = plots(p.attrs, used, p.name);
+    plotted_label->set_text(QString::number(limit.plotted));
+    plotted_label->set_fore(limit.plotted >= limit.most ? WARN : FG);
+    safe_label->set_text(QString::number(limit.safe));
+    safe_label->set_fore(signed_label->fore);
+    most_label->set_text(QString::number(limit.most));
+    most_label->set_fore(limit.plotted > limit.most ? WARN : FG);
     place_strips();
 }
 
@@ -768,9 +861,12 @@ void App::flash_used(int times)
         refresh();
 }
 
-// Mark the selection, or the piece being pasted, on whichever screen has it.
+// Mark the selection, or the piece being pasted, on whichever screen has it. In Text mode, mark the
+// caret, or whatever PEEK has chosen.
 void App::draw_outlines()
 {
+    if (printed && !(printed->caret == caret && printed->picture.same(screen->picture)))
+        printed.reset();
     Screen *where = selection ? selection->screen : nullptr;
     Cells cells = selection ? selection->cells : Cells();
     if (floating) {
@@ -778,10 +874,12 @@ void App::draw_outlines()
         cells = floating->outline();
     } else if (caret && !flashing()) {
         where = screen;
-        cells = {*caret};
+        cells = printed ? printed->squares : Cells{*caret};
     }
     for (Screen *s : {screen, clips[0], clips[1], clips[2]})
         s->outline(s == where ? cells : Cells());
+    if (peek_window)
+        static_cast<PeekWindow *>(peek_window.data())->follow();
 }
 
 void App::toggle_flash()
@@ -887,7 +985,10 @@ void App::step(QList<std::shared_ptr<State>> &from, QList<std::shared_ptr<State>
         return;
     }
     to << state();
-    restore(*from.takeLast());
+    const auto back = from.takeLast();
+    if (drawn.first == back && drawn.second == chosen_by())
+        selection.reset();                       // the shape has gone, so this goes with it
+    restore(*back);
 }
 
 // Paint with this button's colour. Black leaves BRIGHT alone: it looks the same either way, and
@@ -931,6 +1032,48 @@ void App::finish_name()
         commit(before);
 }
 
+void App::replace(Screen *s, const Loaded &with)
+{
+    const auto before = state();
+    selection.reset();
+    floating.reset();
+    caret.reset();
+    s->put(with);
+    commit(before);
+}
+
+// Copy a clipboard to the main picture: everything, steg included.
+void App::take(int n)
+{
+    finish_name();
+    settle();
+    if (!safe_to_discard())
+        return;
+    replace(screen, clips[n]->copy());
+    set_status(QString("Copied clipboard %1 to the main picture").arg(n + 1));
+}
+
+// Copy the main picture to a clipboard.
+void App::give(int n)
+{
+    finish_name();
+    settle();
+    if (!safe_to_discard(n))
+        return;
+    replace(clips[n], screen->copy());
+    set_status(QString("Copied the main picture to clipboard %1").arg(n + 1));
+}
+
+void App::empty(int n)
+{
+    finish_name();
+    settle();
+    if (!safe_to_discard(n))
+        return;
+    replace(clips[n], {});
+    set_status(QString("Emptied clipboard %1").arg(n + 1));
+}
+
 // Swap a clipboard with the main picture: everything, steg included.
 void App::trade(Screen *s)
 {
@@ -947,6 +1090,35 @@ void App::trade(Screen *s)
 }
 
 // ---- text
+
+// The squares that PEEK should mark: the caret's, or the ones selected on the picture.
+Cells App::pointed() const
+{
+    if (floating)
+        return {};
+    if (caret && typing())
+        return printed ? printed->squares : Cells{*caret};
+    return selection && selection->screen == screen ? selection->cells : Cells();
+}
+
+// Mark the squares that what was chosen in PEEK prints on. In Text mode, put the caret on the first
+// of them. Otherwise, select them.
+void App::show_printed(const Cells &squares)
+{
+    printed.reset();
+    if (!squares.isEmpty() && !typing()) {
+        select(screen, squares);
+        return;
+    }
+    if (!squares.isEmpty()) {
+        selection.reset();
+        floating.reset();
+        caret = *std::min_element(squares.begin(), squares.end(), [](QPoint a, QPoint b) { return at(a) < at(b); });
+        margin = caret->x();
+        printed = Printed{caret, screen->picture, squares};
+    }
+    draw_outlines();
+}
 
 void App::set_tool(const QString &name)
 {
@@ -1202,6 +1374,32 @@ void App::promote(Layer from)
     else
         s->screen->view = other(from);
     commit(before);
+}
+
+// Copy the selection's colours to the other layer too, and show that. Text stays on the ink, and
+// squares keep their BRIGHT.
+void App::duplicate()
+{
+    const Selection *s = chosen();
+    if (!s)
+        return;
+    if (s->screen->view == SHOW_FLASH) {
+        set_status("Show the ink or the paper first. This copies it to the other one");
+        return;
+    }
+    const Layer from = Layer(s->screen->view);
+    const QString words = QString("Copied the %1 to the %2: %3").arg(layer_name(from), layer_name(other(from)), describe(s->cells));
+    const auto before = state();
+    for (QPoint p : s->cells) {
+        quint8 &a = s->screen->picture.attrs[at(p)];
+        a = quint8(set_layer(a, other(from), layer_colour(a, from) & 7));
+    }
+    if (s->screen == screen)
+        layer = other(from);
+    else
+        s->screen->view = other(from);
+    commit(before);
+    set_status(words);
 }
 
 static Cells everywhere()
@@ -1489,6 +1687,7 @@ void App::move_on(Screen *s, const Mouse &m)
         if (drag->button == 1) {
             caret = held;
             margin = held.x();
+            printed.reset();
         } else {
             for (QPoint p : line_cells(drag->last, held))
                 s->picture.text[at(p)].clear();
@@ -1512,6 +1711,7 @@ void App::move_on(Screen *s, const Mouse &m)
         here = held;
         cells = tool == "Line" ? line_cells(drag->start, here)
               : tool == "Rectangle" ? rect_cells(drag->start, here, m.shift) : ellipse_cells(drag->start, here, m.shift);
+        shape = cells;
     }
     paint(cells, drag->button, drag->flip, original);
     drag->last = here;
@@ -1529,6 +1729,11 @@ void App::release(const Mouse &m)
         clicked = drag->before;
         drag.reset();
         commit(clicked);
+        if (!shape.isEmpty()) {
+            select(screen, Cells(shape.begin(), shape.end()));
+            drawn = {clicked, chosen_by()};
+            shape.clear();
+        }
     }
 }
 
@@ -1542,9 +1747,7 @@ void App::hover(Screen *s, const Mouse &m)
     } else if (s->view == SHOW_FLASH) {
         return;
     } else if (on_screen(p)) {
-        const int a = s->picture.attrs[at(p)];
-        set_status(QString("row %1, col %2   ink %3   paper %4   bright %5   attr %6")
-                       .arg(p.y()).arg(p.x()).arg(NAMES[a & 7], NAMES[a >> 3 & 7]).arg(bool(a & BRIGHT)).arg(a));
+        show_place(p, s->picture.attrs[at(p)]);
     } else {
         set_status("");
     }
@@ -1613,6 +1816,7 @@ void App::key(QKeyEvent *e)
         case Qt::Key_V: paste(); break;
         case Qt::Key_X: cut(shift); break;
         case Qt::Key_C: copy(shift); break;
+        case Qt::Key_D: duplicate(); break;
         default:
             if (digit >= 0 && digit < 8) {
                 const auto before = state();
@@ -1663,10 +1867,13 @@ void App::key(QKeyEvent *e)
 
 bool App::eventFilter(QObject *o, QEvent *e)
 {
-    if (e->type() == QEvent::Enter)
-        set_status(o->property("tip").toString());
-    else if (e->type() == QEvent::Leave)
-        set_status("");
+    if (e->type() == QEvent::Enter) {
+        if (said != TIP)
+            was = said == MESSAGE ? status_bar->text() : "";
+        say(o->property("tip").toString(), TIP);
+    } else if (e->type() == QEvent::Leave && said == TIP) {
+        set_status(was);
+    }
     if (o != name_box || e->type() != QEvent::KeyPress)
         return QMainWindow::eventFilter(o, e);
     auto *press = static_cast<QKeyEvent *>(e);
@@ -1685,13 +1892,17 @@ bool App::eventFilter(QObject *o, QEvent *e)
 
 // ---------------------------------------------------------------- files
 
-bool App::safe_to_discard()
+// Offer to save a clipboard, or the main picture, if it needs it. False to leave it.
+bool App::safe_to_discard(int n)
 {
-    if (screen->picture.same(screen->document->saved))
+    const Screen *s = n < 0 ? screen : clips[n];
+    if (!s->unsaved())
         return true;
-    const QString name = screen->picture.name.isEmpty() ? "untitled" : screen->picture.name;
-    const int answer = ask::save_changes(this, QString("Save changes to %1?").arg(name));
-    return answer == ask::YES ? save() : answer == ask::NO;
+    QString name = s->picture.name.isEmpty() ? "untitled" : s->picture.name;
+    if (n >= 0)
+        name = QString("clipboard %1 (%2)").arg(n + 1).arg(name);
+    const int answer = ask::save_changes(this, "Save changes to " + name + "?");
+    return answer == ask::YES ? n < 0 ? save() : save_clip(n) : answer == ask::NO;
 }
 
 // Replace the picture. The clipboards are left alone.
@@ -1825,12 +2036,23 @@ bool App::write_bin(Screen *s, const QString &name, bool ask_where)
     return true;
 }
 
-// Back to the same file. The first time, or if ask, choose one.
+// Back to the same file. The first time, or if ask, or if the picture has another name now, choose
+// one.
 bool App::save(bool ask_where)
 {
     finish_name();
     settle();
-    const bool done = write_bin(screen, "untitled", ask_where || screen->document->path.isEmpty());
+    const Document &home = *screen->document;
+    const bool done = write_bin(screen, "untitled", ask_where || home.path.isEmpty()
+                                                        || screen->picture.name != home.saved.name);
+    refresh();
+    return done;
+}
+
+bool App::save_clip(int n)
+{
+    settle();
+    const bool done = write_bin(clips[n], QString("clip%1").arg(n + 1), true);
     refresh();
     return done;
 }
@@ -1891,7 +2113,8 @@ void App::peek()
 
 void App::closeEvent(QCloseEvent *e)
 {
-    if (safe_to_discard())
+    const bool kept = clips[0]->unsaved() || clips[1]->unsaved() || clips[2]->unsaved();
+    if (safe_to_discard() && (!kept || choose(this, "Unsaved Data in Clipboards", {"Stay", "Exit"}) == 1))
         QApplication::quit();
     else
         e->ignore();

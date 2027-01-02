@@ -151,24 +151,166 @@ static QTreeWidgetItem *add_row(QTreeWidget *t, const QStringList &words, const 
 
 static int chosen_row(const QTreeWidget *t) { return t->indexOfTopLevelItem(t->currentItem()); }
 
+// ---------------------------------------------------------------- small windows
+
+Popup::Popup(QWidget *w, const QFont *f, const QString &t, const QStringList &l)
+    : QObject(w), face(f), title(t), lines(l)
+{
+    w->installEventFilter(this);
+    timer.setSingleShot(true);
+    connect(&timer, &QTimer::timeout, this, [this] { show(); });
+}
+
+bool Popup::eventFilter(QObject *, QEvent *e)
+{
+    switch (e->type()) {
+    case QEvent::Enter:
+        delete window;
+        timer.start(500);
+        break;
+    case QEvent::Leave:
+    case QEvent::Hide:
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick:
+        delete window;
+        timer.stop();
+        break;
+    default:
+        break;
+    }
+    return false;
+}
+
+void Popup::show()
+{
+    auto *w = new QWidget(static_cast<QWidget *>(parent()), Qt::ToolTip | Qt::FramelessWindowHint);
+    window = w;
+    w->setAttribute(Qt::WA_ShowWithoutActivating);
+    w->setAttribute(Qt::WA_TransparentForMouseEvents);
+    paint_it(w, GREY);
+    auto *inside = new Box(w);
+    inside->back = DARK;
+    line_up(w, QBoxLayout::LeftToRight, 1, 1)->addWidget(inside);
+    auto *all = line_up(inside, QBoxLayout::TopToBottom, 8, 5);
+    for (const QString &line : QStringList{title} + lines) {
+        Box *b = label(inside, face, line, all->count() ? FG : YELLOW);
+        b->back = DARK;
+        b->padx = b->pady = b->border = 0;
+        all->addWidget(b, 0, Qt::AlignLeft);
+    }
+    const QSize size = w->layout()->sizeHint();
+    const QPoint p = QCursor::pos();
+    const QScreen *on = QGuiApplication::screenAt(p);
+    const int end = (on ? on : QGuiApplication::primaryScreen())->geometry().bottom() + 1;
+    const bool below = p.y() + 20 + size.height() <= end;
+    w->setGeometry(QRect(p + QPoint(14, below ? 20 : -10 - size.height()), size));
+    w->show();
+}
+
+namespace {
+class Question : public QWidget {
+public:
+    Question(App *app, const QString &question, const QStringList &answers) : QWidget(app, ATTACHED)
+    {
+        setWindowTitle("zxattr");
+        setWindowModality(Qt::ApplicationModal);
+        paint_it(this, BG);
+        font.setPixelSize(QFontInfo(font).pixelSize());          // Windows' own, whatever size that is
+        font.setKerning(false);
+        auto *all = line_up(this, QBoxLayout::TopToBottom, 24, 16);
+        all->setSizeConstraint(QLayout::SetFixedSize);
+        all->addSpacing(4);
+        all->addWidget(label(this, &font, question), 0, Qt::AlignHCenter);
+        all->addSpacing(16);
+        auto *row = new Box(this);
+        auto *line = line_up(row);
+        all->addWidget(row, 0, Qt::AlignHCenter);
+        for (int n = 0; n < answers.size(); ++n) {
+            line->addSpacing(6);
+            buttons << button(row, &font, answers[n], 11, n ? BUTTON : BLUE, [this, n] { pick(n); });
+            line->addWidget(buttons[n]);
+            line->addSpacing(6);
+        }
+        buttons[0]->chief = true;
+        focus(0);
+        const QSize size = all->sizeHint();
+        const QWidget *main = app->centralWidget();
+        move(main->mapToGlobal(QPoint((main->width() - size.width()) / 2, (main->height() - size.height()) / 3)));
+    }
+    int ask()
+    {
+        show();
+        loop.exec();
+        return picked;
+    }
+protected:
+    void keyPressEvent(QKeyEvent *e) override
+    {
+        const int k = e->key(), all = int(buttons.size());
+        if (k == Qt::Key_Left || k == Qt::Key_Backtab)
+            focus((at + all - 1) % all);
+        else if (k == Qt::Key_Right || k == Qt::Key_Tab)
+            focus((at + 1) % all);
+        else if (k == Qt::Key_Return || k == Qt::Key_Enter || k == Qt::Key_Space)
+            pick(at);
+        else if (k == Qt::Key_Escape)
+            pick(0);
+    }
+    bool focusNextPrevChild(bool) override { return false; }
+    void closeEvent(QCloseEvent *) override { loop.quit(); }
+private:
+    void focus(int n)
+    {
+        at = n;
+        for (int i = 0; i < buttons.size(); ++i) {
+            buttons[i]->ready = i == n;
+            buttons[i]->update();
+        }
+    }
+    void pick(int n)
+    {
+        picked = n;
+        close();
+    }
+    QFont font = QApplication::font();
+    QList<Box *> buttons;
+    QEventLoop loop;
+    int picked = 0, at = 0;
+};
+} // namespace
+
+int choose(App *app, const QString &question, const QStringList &answers)
+{
+    if (ask::tester)
+        return ask::tester("choose", question).toInt();
+    return Question(app, question, answers).ask();
+}
+
 // ---------------------------------------------------------------- the Text window
 
 constexpr int GLYPH = 24;
+static const int BLOCKS[] = {139, 131, 135, 138, 143, 133, 142, 140, 141, 132, 140, 136, 137, 128, 134, 129, 131, 130};
 
 Palette::Palette(App *a) : QWidget(a, ATTACHED), app(a)
 {
     setWindowTitle("Text");
     auto *all = line_up(this, QBoxLayout::TopToBottom, 10, 8);
     all->setSizeConstraint(QLayout::SetFixedSize);
-    sheet = QImage(16 * GLYPH, 7 * GLYPH, QImage::Format_RGB32);
+    // the keypad, a gap, and the block graphics
+    for (int n = 0; n < 96; ++n)
+        codes[{n % 16, n / 16}] = 32 + n;
+    for (int n = 0; n < 18; ++n)
+        codes[{17 + n % 3, n / 3}] = BLOCKS[n];
+    sheet = QImage(20 * GLYPH, 6 * GLYPH, QImage::Format_RGB32);
     sheet.fill(Qt::black);
-    for (int n = 0; n < 112; ++n)
-        draw_glyph(sheet, n % 16 * GLYPH + 4, n / 16 * GLYPH + 4, std::string(1, char(n + 32)), 16, FG.rgb(), BG.rgb());
+    QPainter(&sheet).fillRect(16 * GLYPH, 0, GLYPH, 6 * GLYPH, BG);
+    for (auto i = codes.begin(); i != codes.end(); ++i)
+        draw_glyph(sheet, i.key().first * GLYPH + 4, i.key().second * GLYPH + 4, std::string(1, char(*i)), 16, FG.rgb(), BG.rgb());
     canvas = new QWidget(this);
     canvas->setFixedSize(sheet.size());
     canvas->setMouseTracking(true);
     canvas->installEventFilter(this);
-    all->addWidget(canvas, 0, Qt::AlignHCenter);
+    all->addWidget(canvas, 0, Qt::AlignLeft);
     all->addSpacing(8);
     auto *words = new Box(this);
     auto *grid = new QGridLayout(words);
@@ -176,7 +318,7 @@ Palette::Palette(App *a) : QWidget(a, ATTACHED), app(a)
     grid->setSpacing(2);
     all->addWidget(words);
     all->addSpacing(8);
-    hint = new Box(this, Box::Label, &app->palette_face);
+    hint = label(this, &app->palette_face, "", YELLOW);
     QStringList sorted = keywords();
     sorted.sort();
     for (int n = 0; n < sorted.size(); ++n) {
@@ -187,7 +329,7 @@ Palette::Palette(App *a) : QWidget(a, ATTACHED), app(a)
             if (e->button() == Qt::LeftButton)
                 app->type_keyword(word, e->modifiers().testFlag(Qt::AltModifier));
         };
-        b->entered = [this, word] { hint->set_text(word + ": a keyword, so one byte however long it is"); };
+        b->entered = [this, word] { describe(word, 165 + int(keywords().indexOf(word))); };
         b->left = [this] { hint->set_text(""); };
         grid->addWidget(b, n / 7, n % 7);
     }
@@ -196,7 +338,12 @@ Palette::Palette(App *a) : QWidget(a, ATTACHED), app(a)
         widest = std::max(widest, grid->itemAt(n)->sizeHint().width());
     for (int c = 0; c < 7; ++c)
         grid->setColumnMinimumWidth(c, widest);
-    all->addWidget(hint, 0, Qt::AlignRight);
+    auto *under = new QHBoxLayout;
+    under->setSpacing(0);
+    under->addWidget(label(this, &app->palette_face, "Keywords only cost 1 CHR$"));
+    under->addStretch();
+    under->addWidget(hint);
+    all->addLayout(under);
     // over the clipboards, and past the edge of the window if there is room on the screen
     const QSize size = all->sizeHint();
     const int x = std::min(app->clips[0]->mapToGlobal(QPoint(0, 0)).x(), app->QWidget::screen()->size().width() - size.width() - 20);
@@ -207,34 +354,44 @@ Palette::Palette(App *a) : QWidget(a, ATTACHED), app(a)
 void Palette::keyPressEvent(QKeyEvent *e) { app->key(e); }
 void Palette::paintEvent(QPaintEvent *) { QPainter(this).fillRect(rect(), BG); }
 
+void Palette::describe(const QString &words, int code)
+{
+    hint->set_text(words + QString::asprintf(" : CHR$ %d (0x%02X)", code, code));
+}
+
 bool Palette::eventFilter(QObject *, QEvent *e)
 {
     if (e->type() == QEvent::Paint) {
         QPainter p(canvas);
         p.drawImage(0, 0, sheet);
-        if (over >= 0) {
+        if (over) {
             p.setPen(ACCENT);
-            p.drawRect(over % 16 * GLYPH, over / 16 * GLYPH, GLYPH - 1, GLYPH - 1);
+            p.drawRect(QRect(*over * GLYPH, QSize(GLYPH - 1, GLYPH - 1)));
         }
         return true;
     }
-    if (e->type() == QEvent::Leave) {
-        over = -1;
+    auto leave = [this] {
+        over.reset();
         hint->set_text("");
         canvas->update();
-    } else if (e->type() == QEvent::MouseMove || e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonDblClick) {
+    };
+    const bool moved = e->type() == QEvent::MouseMove;
+    if (e->type() == QEvent::Leave) {
+        leave();
+    } else if (moved || e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonDblClick) {
         auto *m = static_cast<QMouseEvent *>(e);
-        const QPoint at = m->position().toPoint();
-        if (!canvas->rect().contains(at))
-            return false;
-        over = at.y() / GLYPH * 16 + at.x() / GLYPH;
-        canvas->update();
-        const int code = over + 32;
-        if (e->type() == QEvent::MouseMove)
-            hint->set_text(QString("CHR$ %1").arg(code));
-        else if (m->button() == Qt::LeftButton)
-            app->type_codes(std::string(1, code == 32 || code == 128 ? '\0' : char(code)),
-                            m->modifiers().testFlag(Qt::AltModifier));
+        const QPoint p = m->position().toPoint(), to(p.x() / GLYPH, p.y() / GLYPH);
+        const int code = canvas->rect().contains(p) ? codes.value({to.x(), to.y()}, 0) : 0;
+        const bool space = code == 32 || code == 128;
+        if (!code && moved) {
+            leave();
+        } else if (code && moved) {
+            over = to;
+            canvas->update();
+            describe(space ? "SPACE" : spelled(Bytes(1, char(code))).first().words, code);
+        } else if (code && m->button() == Qt::LeftButton) {
+            app->type_codes(std::string(1, space ? '\0' : char(code)), m->modifiers().testFlag(Qt::AltModifier));
+        }
     }
     return false;
 }
@@ -293,7 +450,7 @@ Preview::Preview(QWidget *parent, App *app, Source s) : Box(parent), source(std:
     auto *row = new Box(this);
     all->addWidget(row, 0, Qt::AlignLeft);
     all->addSpacing(6);
-    hint = label(this, &app->face, "");
+    hint = label(this, &app->face, "", YELLOW);
     hint->high = 3;
     hint->anchor = Qt::AlignLeft | Qt::AlignTop;
     all->addWidget(hint, 0, Qt::AlignLeft);
@@ -708,7 +865,7 @@ void ExportWindow::show_files()
     if (ends.isEmpty())
         add("Nothing ticked", FADED);
     make->setEnabled(!ends.isEmpty());
-    make->set_back(loses() ? QColor(0xc0, 0x20, 0x20) : BLUE);
+    make->set_back(loses() ? RED : BLUE);
     warned->setVisible(loses());
     preview->show_picture();
 }
@@ -879,7 +1036,53 @@ public:
     QSize sizeHint() const override { return hint; }
     QSize hint;
     bool caret = true;
+    std::function<void()> chosen;                // the caret or what is selected may have moved
+    // Scroll until this part of it can be seen: just enough if it is near, or to the middle
+    void see(int position)
+    {
+        QTextCursor c(document());
+        c.setPosition(position);
+        const QRect r = cursorRect(c);
+        const int high = viewport()->height(), now = verticalScrollBar()->value();
+        if (r.top() >= 0 && r.bottom() < high)
+            return;
+        const int by = r.top() < 0 ? r.top() : r.bottom() + 1 - high;
+        verticalScrollBar()->setValue(now + (std::abs(by) <= high / 3 ? by : r.center().y() - high / 2));
+    }
 protected:
+    void tell() { if (chosen) chosen(); }
+    void mousePressEvent(QMouseEvent *e) override
+    {
+        QTextEdit::mousePressEvent(e);
+        if (e->button() == Qt::LeftButton)
+            tell();
+    }
+    void mouseDoubleClickEvent(QMouseEvent *e) override
+    {
+        QTextEdit::mouseDoubleClickEvent(e);
+        if (e->button() == Qt::LeftButton)
+            tell();
+    }
+    void mouseMoveEvent(QMouseEvent *e) override
+    {
+        QTextEdit::mouseMoveEvent(e);
+        if (e->buttons() & Qt::LeftButton)
+            tell();
+    }
+    void mouseReleaseEvent(QMouseEvent *e) override
+    {
+        QTextEdit::mouseReleaseEvent(e);
+        if (e->button() == Qt::LeftButton)
+            tell();
+    }
+    void keyReleaseEvent(QKeyEvent *e) override
+    {
+        QTextEdit::keyReleaseEvent(e);
+        static const QList<int> moves{Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down, Qt::Key_Home,
+                                      Qt::Key_End, Qt::Key_PageUp, Qt::Key_PageDown, Qt::Key_A};
+        if (moves.contains(e->key()))            // letting go of Alt, say, has not chosen anything
+            tell();
+    }
     void paintEvent(QPaintEvent *e) override
     {
         QTextEdit::paintEvent(e);
@@ -898,7 +1101,9 @@ static void write_in(QTextEdit *box, const QString &words, const QColor &colour)
     QTextCursor c(box->document());
     c.movePosition(QTextCursor::End);
     QTextBlockFormat line;
-    line.setLineHeight(line_of(box->font()).height, QTextBlockFormat::FixedHeight);
+    // only if it has to, because this moves the letters down too
+    if (const int high = line_of(box->font()).height; QFontMetrics(box->font()).lineSpacing() != high)
+        line.setLineHeight(high, QTextBlockFormat::FixedHeight);
     c.mergeBlockFormat(line);
     QTextCharFormat f;
     f.setForeground(colour);
@@ -938,7 +1143,9 @@ void HelpWindow::keyPressEvent(QKeyEvent *e)
 
 // ---------------------------------------------------------------- PEEK
 
-PeekWindow::PeekWindow(App *a) : QWidget(nullptr, Qt::Window), app(a)
+PeekWindow::PeekWindow(App *a)
+    : QWidget(nullptr, Qt::Window | Qt::CustomizeWindowHint | Qt::WindowTitleHint | Qt::WindowSystemMenuHint
+                           | Qt::WindowMinimizeButtonHint | Qt::WindowCloseButtonHint | Qt::MSWindowsFixedSizeDialogHint), app(a)
 {
     setWindowTitle("PEEK");
     setAttribute(Qt::WA_DeleteOnClose);
@@ -947,19 +1154,21 @@ PeekWindow::PeekWindow(App *a) : QWidget(nullptr, Qt::Window), app(a)
     fixed.setPixelSize(std::max(13, app->face.pixelSize() + 2));
     fixed.setBold(true);
     auto *all = line_up(this, QBoxLayout::TopToBottom, 12, 10);
+    all->setSizeConstraint(QLayout::SetFixedSize);
+    // the longest string fits with a little to spare: rows of RANDOMIZEs, with a name and version
     auto add = [&](const QString &title, int lines) {
         all->addSpacing(4);
         all->addWidget(label(this, &app->face, title, GREY), 0, Qt::AlignLeft);
         all->addSpacing(2);
-        auto *box = new Reader(this, fixed, 72, lines, 8, 6);
+        auto *box = new Reader(this, fixed, 80, lines, 8, 6);
         box->setWordWrapMode(QTextOption::WordWrap);
         box->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        all->addWidget(box, box->hint.height());
-        connect(box, &QTextEdit::cursorPositionChanged, this, [this, box] { if (box->hasFocus()) mark(box); });
-        connect(box, &QTextEdit::selectionChanged, this, [this, box] { if (box->hasFocus()) mark(box); });
+        box->setFixedSize(box->hint);
+        all->addWidget(box);
+        box->chosen = [this, box] { mark(box); };
         return box;
     };
-    words = add("The steg: what, and how many bits", 8);
+    words = add("The steg: what, and how many bits", 14);
     hexes = add("The same in hex and binary", 6);
     warning = speccy(LOST, 2, 2);
     lost = new Box(this, Box::Label);
@@ -969,7 +1178,7 @@ PeekWindow::PeekWindow(App *a) : QWidget(nullptr, Qt::Window), app(a)
     lost->set_image(&warning);
     all->addSpacing(8);
     all->addWidget(lost, 0, Qt::AlignLeft);
-    show_picture();
+    follow();
     words->setFocus();
 }
 
@@ -981,8 +1190,8 @@ void PeekWindow::show_picture()
     if (shown && shown->same(p))
         return;
     shown = p;
-    busy = true;
     places.clear();
+    groups.clear();
     for (QTextEdit *box : {words, hexes}) {
         box->clear();
         box->setExtraSelections({});
@@ -1003,45 +1212,102 @@ void PeekWindow::show_picture()
     }
     for (QTextEdit *box : {words, hexes})
         box->moveCursor(QTextCursor::Start);
+    if (places.size() > 3)                       // the flag, the border and the length come before the text
+        for (Printing g : printing(pack(trimmed(p.attrs, p.text))))
+            groups << Printing{g.first + 3, g.last + 3, g.squares};
     lost->set_image(&warning);
     lost->setVisible(app->screen->overflows());
-    busy = false;
 }
 
-// Find what is chosen in one box, and mark it in both.
+// Find what is chosen in one box, and mark it in both. With the Text and Select tools, mark the
+// squares that it prints on too, and the rest of what it takes to print there.
 void PeekWindow::mark(QTextEdit *box)
 {
-    if (busy)
-        return;
     const QTextCursor c = box->textCursor();
     const int first = c.selectionStart(), last = c.selectionEnd();
-    QList<QTextEdit::ExtraSelection> in_words, in_hexes;
-    for (const Place &p : places) {
+    QSet<int> found;
+    for (int n = 0; n < places.size(); ++n) {
         // the space after a part in hex counts as the part
+        const Place &p = places[n];
         const int start = box == hexes ? p.low : p.start, end = box == hexes ? p.high + 1 : p.end;
-        if (!((start <= first && first < end) || (first < end && start < last)))
-            continue;
-        auto add = [](QList<QTextEdit::ExtraSelection> &to, QTextEdit *where, int a, int b) {
-            QTextEdit::ExtraSelection s;
-            s.cursor = QTextCursor(where->document());
-            s.cursor.setPosition(a);
-            s.cursor.setPosition(b, QTextCursor::KeepAnchor);
-            s.format.setBackground(ACCENT);
-            s.format.setForeground(Qt::black);
-            to << s;
-        };
-        add(in_words, words, p.start, p.end);
-        add(in_hexes, hexes, p.low, p.high);
+        if ((start <= first && first < end) || (first < end && start < last))
+            found << n;
     }
+    if (app->typing() || app->selecting()) {
+        Cells squares;
+        const QSet<int> chosen = found;
+        for (const Printing &g : groups) {
+            bool some = false;
+            for (int n = g.first; n < g.last; ++n)
+                some |= chosen.contains(n);
+            for (int n = g.first; some && n < g.last; ++n)
+                found << n;
+            if (some)
+                squares += g.squares;
+        }
+        picking = true;
+        app->show_printed(squares);
+        picking = false;
+    }
+    light(found);
+}
+
+// Keep up with the picture, and with the caret or the selection: mark what prints there.
+void PeekWindow::follow()
+{
+    show_picture();
+    const Cells squares = app->pointed();
+    const auto &chosen = app->printed;
+    auto same = [](const std::optional<App::Printed> &a, const std::optional<App::Printed> &b) {
+        return !a || !b ? !a == !b : a->caret == b->caret && a->picture.same(b->picture) && a->squares == b->squares;
+    };
+    const bool again = followed && followed->shown.same(*shown) && followed->squares == squares
+        && same(followed->printed, chosen) && selection == app->chosen_by();
+    const bool some = followed && !followed->squares.isEmpty();
+    followed = Followed{*shown, squares, chosen};
+    selection = app->chosen_by();
+    if (again || picking || (squares.isEmpty() && !some))
+        return;
+    for (QTextEdit *box : {words, hexes})
+        if (QTextCursor c = box->textCursor(); c.hasSelection()) {
+            const int from = box->verticalScrollBar()->value();
+            c.setPosition(c.position());
+            box->setTextCursor(c);
+            box->verticalScrollBar()->setValue(from);
+        }
+    QSet<int> found;
+    for (const Printing &g : groups)
+        if (g.squares.intersects(squares))
+            for (int n = g.first; n < g.last; ++n)
+                found << n;
+    light(found);
+}
+
+// Mark these places in both boxes, and bring the first into view.
+void PeekWindow::light(const QSet<int> &found)
+{
+    QList<QTextEdit::ExtraSelection> in_words, in_hexes;
+    auto add = [](QList<QTextEdit::ExtraSelection> &to, QTextEdit *where, int a, int b) {
+        QTextEdit::ExtraSelection s;
+        s.cursor = QTextCursor(where->document());
+        s.cursor.setPosition(a);
+        s.cursor.setPosition(b, QTextCursor::KeepAnchor);
+        s.format.setBackground(ACCENT);
+        s.format.setForeground(Qt::black);
+        to << s;
+    };
+    int first = -1;
+    for (int n = 0; n < places.size(); ++n)
+        if (found.contains(n)) {
+            add(in_words, words, places[n].start, places[n].end);
+            add(in_hexes, hexes, places[n].low, places[n].high);
+            first = first < 0 ? n : first;
+        }
     words->setExtraSelections(in_words);
     hexes->setExtraSelections(in_hexes);
-    if (!in_words.isEmpty()) {                   // bring it into view in the other one
-        QTextEdit *there = box == words ? hexes : words;
-        QTextCursor to(there->document());
-        to.setPosition(box == words ? in_hexes.first().cursor.anchor() : in_words.first().cursor.anchor());
-        busy = true;
-        there->setTextCursor(to);
-        busy = false;
+    if (first >= 0) {
+        static_cast<Reader *>(words)->see(places[first].start);
+        static_cast<Reader *>(hexes)->see(places[first].low);
     }
 }
 
@@ -1097,7 +1363,7 @@ TapeBrowser::TapeBrowser(App *a, const QString &title, const QList<Block> &b, co
     auto *line = line_up(under);
     down->addWidget(under);
     auto *buttons = new Box(under);
-    hint = label(under, font, "");
+    hint = label(under, font, "", YELLOW);
     full = new Box(under, Box::Tick, font, "Render full SCREEN$");
     line->addWidget(buttons);
     line->addSpacing(6);
