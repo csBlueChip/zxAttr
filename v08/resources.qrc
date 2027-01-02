@@ -1,0 +1,15 @@
+<RCC>
+    <qresource prefix="/">
+        <file>loader.boot.bas</file>
+        <file>loader.demo.bas</file>
+        <file>loader.slideshow.bas</file>
+        <file>loader.fast.bas</file>
+        <file>loader.fast.steg.bas</file>
+        <file>INPUT.txt</file>
+        <file>KEYS.txt</file>
+        <file alias="font.bin">res/font.bin</file>
+        <file alias="reelmouth.bin">res/reelmouth.bin</file>
+        <file alias="reelfull.bin">res/reelfull.bin</file>
+        <file alias="chris.bin">res/chris.bin</file>
+    </qresource>
+</RCC>
